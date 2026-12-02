@@ -8,7 +8,7 @@
 --
 -- Disposição (da esquerda para a direita, ao longo do eixo X, no centro da Baseplate):
 --   Fazenda | Principal (spawn) | Descanso1 | Pulgão | Descanso2 | Formiga | Descanso3 |
---   Mosquito | Descanso4 | Gafanhoto
+--   Mosquito | Descanso4 | Besouro | Descanso5 | Gafanhoto | Descanso6 | Abelha
 -- Do mais fácil (perto do spawn) para o mais difícil (mais longe).
 
 -- Nome, largura (X), profundidade (Z), cor e material de cada zona, pela ordem.
@@ -22,7 +22,11 @@ local ZONAS = {
 	{ "ZonaDescanso3", 30, 40, Color3.fromRGB(150, 195, 105), Enum.Material.LeafyGrass },
 	{ "ZonaMosquito", 150, 150, Color3.fromRGB(85, 115, 75), Enum.Material.Mud },
 	{ "ZonaDescanso4", 30, 40, Color3.fromRGB(150, 195, 105), Enum.Material.LeafyGrass },
+	{ "ZonaBesouro", 150, 150, Color3.fromRGB(105, 150, 70), Enum.Material.LeafyGrass },
+	{ "ZonaDescanso5", 30, 40, Color3.fromRGB(150, 195, 105), Enum.Material.LeafyGrass },
 	{ "ZonaGafanhoto", 160, 160, Color3.fromRGB(140, 170, 65), Enum.Material.Grass },
+	{ "ZonaDescanso6", 30, 40, Color3.fromRGB(150, 195, 105), Enum.Material.LeafyGrass },
+	{ "ZonaAbelha", 160, 160, Color3.fromRGB(120, 175, 75), Enum.Material.LeafyGrass },
 }
 local ESPESSURA = 1 -- altura das Parts das zonas (ficam pousadas na Baseplate)
 

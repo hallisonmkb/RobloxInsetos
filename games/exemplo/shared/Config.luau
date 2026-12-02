@@ -26,11 +26,8 @@ Config.Currency = {
 	MaxOfflineSeconds = 8 * 60 * 60, -- limite de 8 h de renda offline
 }
 
--- Mecânica de exemplo: clicar dá moedas.
-Config.Click = {
-	Reward = 1,
-	CooldownSeconds = 0.15,
-}
+-- (A mecânica de exemplo do kit, Config.Click + Mechanic.luau com o botão "Clique!", foi
+-- retirada deste jogo: as moedas vêm da fazenda.)
 
 -- Inimigos presos a uma zona. "Model" e "Zone" são os nomes no Workspace.
 -- Em zonas com ovos (Config.Insetos), cada inseto alterna sozinho entre dormir e passear;
@@ -44,7 +41,13 @@ Config.Enemies = {
 		Zone = "ZonaFormiga",
 		-- Modelo próprio da formiga-de-fogo (games/exemplo/server/Models/Formiga.luau).
 		Build = "Formiga",
-		Count = 6, -- quantas formigas (Formiga1 ... Formiga6)
+		Count = 6, -- quantas obreiras (Formiga1 ... Formiga6)
+		-- Comportamento de formiga real:
+		CarregaOvos = true, -- obreira: pelo trilho de feromonas leva ovos e comida entre os formigueiros
+		Antenar = true, -- ao cruzar outra formiga, param e tocam as antenas
+		Alarme = true, -- ao morder, as que estão por perto vêm a correr
+		Rancor = true, -- lembram-se de quem roubou ovos (Config.Ovos.RancorSegundos)
+		RancorAggro = 30, -- e atacam essa pessoa a partir desta distância
 		-- Tamanhos proporcionais (cerca de 0,8 studs por mm real): formiga ~5 mm -> ~4 studs.
 		Scale = 1, -- 4,3 studs das mandíbulas à ponta do gáster
 		Damage = 10, -- dano por ataque
@@ -66,14 +69,45 @@ Config.Enemies = {
 		AttackSound = "rbxassetid://9125466770", -- som da mordida (ID de áudio)
 	},
 	{
+		-- Formigas-soldado: a mesma espécie, maiores, mordem mais forte e ficam de guarda aos
+		-- formigueiros (não carregam nada).
+		Model = "FormigaSoldado",
+		Zone = "ZonaFormiga",
+		Build = "Formiga",
+		Count = 3,
+		Guarda = true, -- patrulham e dormem à volta dos formigueiros
+		Antenar = true,
+		Alarme = true,
+		Rancor = true,
+		RancorAggro = 35,
+		SonoChance = 0.3, -- passam mais tempo acordados (de vigia)
+		Scale = 1.3,
+		Damage = 15,
+		AttackRange = 6,
+		AttackCooldown = 1.2,
+		ChaseSpeed = 12, -- mais pesados: um pouco mais lentos que as obreiras
+		WanderSpeed = 3.5,
+		EdgeMargin = 2,
+		FacingOffset = 0,
+		TurnSpeed = 200,
+		Acceleration = 20,
+		WanderPause = 3,
+		StepBob = 0.12,
+		StepRate = 0.25,
+		TiltAngle = 3,
+		LegSwing = 22,
+		LegLift = 18,
+		AttackSound = "rbxassetid://9125466770",
+	},
+	{
 		Model = "Pulgao",
 		Zone = "ZonaPulgao",
 		Scale = 0.6, -- pulgão ~2,5 mm -> corpo ~2,2 studs (1 = 3,6 studs sem antenas)
 		Damage = 3, -- pulgão é fraco
 		AttackRange = 4,
 		AttackCooldown = 1.2,
-		ChaseSpeed = 6, -- pulgão é lento
-		WanderSpeed = 2.5,
+		ChaseSpeed = 8, -- pulgão é o mais lento (formiga 14)
+		WanderSpeed = 3.2,
 		EdgeMargin = 2,
 		FacingOffset = 0,
 		TurnSpeed = 150,
@@ -89,7 +123,34 @@ Config.Enemies = {
 		-- Modelo próprio, feito em código (games/exemplo/server/Models/Pulgao.luau).
 		-- Não precisa de modelo no Workspace: nasce num ponto aleatório da zona.
 		Build = "Pulgao",
-		Count = 8, -- quantos pulgões (Pulgao1 ... Pulgao8)
+		Count = 12, -- quantos pulgões (Pulgao1 ... Pulgao12)
+		DormirEspalhado = true, -- cada um dorme no seu sítio, espalhados pela zona
+	},
+	{
+		Model = "Besouro",
+		Zone = "ZonaBesouro",
+		-- Modelo próprio (games/exemplo/server/Models/Besouro.luau): verde metálico e cobre.
+		Build = "Besouro",
+		Count = 4, -- quantos besouros
+		Scale = 1, -- ~4,2 studs da cabeça à ponta dos élitros
+		Damage = 12, -- carapaça dura e mordida forte: mais perigoso que o mosquito
+		AttackRange = 5,
+		AttackCooldown = 1.1,
+		ChaseSpeed = 13,
+		WanderSpeed = 3.5,
+		EdgeMargin = 3,
+		FacingOffset = 0,
+		TurnSpeed = 200,
+		Acceleration = 25,
+		WanderPause = 2,
+		StepBob = 0.05,
+		StepRate = 0.4,
+		TiltAngle = 2,
+		LegSwing = 22,
+		LegLift = 15,
+		Lunge = 1,
+		AttackSound = "rbxassetid://9125466770",
+		LoopSound = "", -- passos enquanto anda (ex.: pesquisar "beetle click", "insect crawl")
 	},
 	{
 		Model = "Gafanhoto",
@@ -102,8 +163,8 @@ Config.Enemies = {
 		Damage = 8,
 		AttackRange = 6,
 		AttackCooldown = 1.3,
-		ChaseSpeed = 22, -- mais rápido que o mosquito (18)
-		WanderSpeed = 8, -- mosquito passeia a 7
+		ChaseSpeed = 18, -- o mais rápido (mosquito 15, besouro 13)
+		WanderSpeed = 6.5, -- mosquito passeia a 6
 		EdgeMargin = 3,
 		FacingOffset = 0,
 		TurnSpeed = 180,
@@ -120,7 +181,44 @@ Config.Enemies = {
 		HopInterval = { 2, 5 }, -- segundos entre saltos (metade quando persegue)
 		HopTime = 0.55, -- duração de cada salto
 		HopHeight = 3, -- altura do salto (studs)
-		HopDistance = 10, -- distância de cada salto (studs)
+		HopDistance = 8, -- distância de cada salto (studs)
+		HopSound = "", -- som de cada salto (ex.: pesquisar "grasshopper chirp", "jump")
+	},
+	{
+		-- Abelha: modelo "Bee" da Toolbox (asset 17523769436), guardado no ServerStorage com
+		-- o nome "Abelha" e limpo com o LimpezaScripts. O jogo cria as cópias a partir dele.
+		Model = "Abelha",
+		Zone = "ZonaAbelha",
+		Template = "Abelha",
+		Count = 5,
+		Scale = 10, -- o modelo da Toolbox é minúsculo (1 = ~1 stud); 10x pedido pelo utilizador
+		Damage = 14, -- ferrão: o inseto mais perigoso
+		AttackRange = 4,
+		AttackCooldown = 1,
+		ChaseSpeed = 16,
+		WanderSpeed = 7,
+		EdgeMargin = 3,
+		FacingOffset = 0, -- se voar de lado ou de costas, experimentar 90, 180 ou -90
+		-- Voadora: voa, paira junto às flores e pousa um pouco.
+		FlyHeight = 7,
+		BobAmplitude = 0.5,
+		BobSpeed = 1.6,
+		VerticalSpeed = 8,
+		Jitter = 0.3,
+		FlyTime = { 8, 14 },
+		GroundTime = { 3, 6 },
+		GroundSpeed = 1.5,
+		TurnSpeed = 300,
+		Acceleration = 35,
+		WanderPause = 1,
+		TiltAngle = 12,
+		Lunge = 1.2,
+		LungePitch = 25, -- aponta o ferrão ao picar
+		Alarme = true, -- como as abelhas reais: uma picada chama as outras
+		Rancor = true,
+		RancorAggro = 30,
+		AttackSound = "rbxassetid://9125466770",
+		LoopSound = "rbxassetid://109978104393702", -- zumbido enquanto voa
 	},
 	{
 		Model = "Mosquito",
@@ -136,8 +234,8 @@ Config.Enemies = {
 		Damage = 5,
 		AttackRange = 4,
 		AttackCooldown = 0.8,
-		ChaseSpeed = 18, -- mais rápido que a formiga (14)
-		WanderSpeed = 7,
+		ChaseSpeed = 15, -- um pouco mais rápido que a formiga (14)
+		WanderSpeed = 6,
 		EdgeMargin = 2,
 		FacingOffset = 0,
 		-- Voador:
@@ -162,9 +260,35 @@ Config.Enemies = {
 	},
 }
 
+-- Sons do jogo (AudioService do kit). Ponha o ID de cada som (Toolbox -> Audio -> botão
+-- direito -> Copy Asset ID), ex.: "rbxassetid://123456". Vazio ("") = sem som.
+Config.Sons = {
+	PegarOvos = "", -- ao pegar ovos (ex.: pesquisar "pop", "pick up")
+	SoltarOvos = "", -- ovos a cair no chão ("drop", "thud soft")
+	Entregar = "", -- ovos entregues na fazenda ("success chime", "reward")
+	Chocar = "", -- ovos a chocar na fazenda ("egg crack", "hatch")
+	SubirNivel = "", -- subir de nível ("level up", "fanfare")
+	Moedas = "", -- moedas da fazenda, no máximo a cada 10 s ("coin")
+	Alerta = "", -- os insetos acordaram ("alert", "insect hiss")
+	Ambiente = "", -- som de fundo em repetição ("forest ambience", "birds")
+	MusicaDescanso = "", -- música calma nas áreas de descanso ("calm music", "relaxing")
+	Volume = 0.7, -- volume dos sons curtos
+	VolumeAmbiente = 0.3,
+}
+
+-- Música por zona (cliente do kit): toca enquanto o jogador estiver numa Part com este prefixo.
+Config.MusicaZonas = {
+	{ Prefixo = "ZonaDescanso", Som = "MusicaDescanso", Volume = 0.4 },
+}
+
+-- Perseguição: quando alguém leva ovos, só os insetos mais perto dele o atacam.
+Config.Perseguicao = {
+	MaxPorJogador = 3, -- máximo de insetos a perseguir o mesmo jogador ao mesmo tempo
+}
+
 -- Ovos e ninhos. A chave é o tipo de inseto; "Zone" é a zona onde está o ninho (os insetos
 -- dessa zona dormem até alguém pegar o ovo). Ordem de dificuldade: Pulgao < Formiga <
--- Mosquito < Gafanhoto. Quanto mais difícil, mais moedas rende. Os ovos seguem as fotos
+-- Mosquito < Besouro < Gafanhoto < Abelha. Quanto mais difícil, mais moedas rende. Os ovos seguem as fotos
 -- reais de cada inseto (forma e cor), por isso a cor já não indica a dificuldade.
 Config.Insetos = {
 	Pulgao = {
@@ -212,6 +336,21 @@ Config.Insetos = {
 		Rende = 6,
 		EscalaFazenda = 0.9,
 	},
+	Besouro = {
+		Nome = "Besouro",
+		Zone = "ZonaBesouro",
+		Build = "Besouro",
+		Ninho = "Folha", -- postura numa folha grande, como nas fotos
+		FormaOvo = "Besouro", -- cacho compacto de ovos amarelo-alaranjados
+		OvosNaZona = 3,
+		CorOvo = Color3.fromRGB(255, 170, 30), -- amarelo-alaranjado
+		CorPintas = Color3.fromRGB(235, 120, 15),
+		Dificuldade = 4,
+		ChocaEm = 75,
+		CresceEm = 300,
+		Rende = 9,
+		EscalaFazenda = 0.9,
+	},
 	Gafanhoto = {
 		Nome = "Gafanhoto",
 		Zone = "ZonaGafanhoto",
@@ -221,12 +360,28 @@ Config.Insetos = {
 		OvosNaZona = 3,
 		CorOvo = Color3.fromRGB(230, 210, 165), -- creme
 		CorPintas = Color3.fromRGB(125, 110, 85), -- cor da terra do casulo
-		Dificuldade = 4,
+		Dificuldade = 5, -- o mais difícil (último da fila)
 		ChocaEm = 90,
 		CresceEm = 360,
-		Rende = 12,
+		Rende = 15,
 		EscalaFazenda = 1.2,
 	},
+}
+
+Config.Insetos.Abelha = {
+	Nome = "Abelha",
+	Zone = "ZonaAbelha",
+	Template = "Abelha", -- molde no ServerStorage (usado também na fazenda)
+	Ninho = "Colmeia", -- tronco cortado com o favo em cima e flores à volta
+	FormaOvo = "Abelha", -- pedaço de favo com um ovo branco em cada célula
+	OvosNaZona = 3,
+	CorOvo = Color3.fromRGB(250, 248, 235), -- ovos brancos
+	CorPintas = Color3.fromRGB(235, 175, 40), -- cera do favo
+	Dificuldade = 6, -- a última e a mais difícil
+	ChocaEm = 100,
+	CresceEm = 420,
+	Rende = 20,
+	EscalaFazenda = 10, -- o molde é minúsculo (ver Scale da abelha em Config.Enemies)
 }
 
 Config.Ovos = {
@@ -235,6 +390,8 @@ Config.Ovos = {
 	SegurarPor = 0.5, -- segundos a carregar E para pegar no ovo
 	CaiAoSerPicado = true, -- se um inseto picar quem leva os ovos, eles caem ao chão
 	CaidoVoltaEm = 30, -- segundos que uma postura caída fica no chão antes de voltar ao ninho
+	VezesPorPostura = 4, -- cada postura dá para 4 jogadores levarem ovos (cada um leva 1/4)
+	RancorSegundos = 60, -- quanto tempo os insetos com Rancor se lembram de quem lhes roubou ovos
 }
 
 -- Fazenda pessoal: a Part "ZonaFazenda" é dividida em lotes, um por jogador. Se a Part não
@@ -266,6 +423,11 @@ Config.Progressao = {
 Config.Descanso = {
 	Prefixo = "ZonaDescanso",
 	CuraPorSegundo = 8, -- vida recuperada por segundo dentro da área
+}
+
+-- TEMPORÁRIO, só para testes (módulo Teste.luau). Apagar este bloco antes de publicar.
+Config.Teste = {
+	NascerEm = "ZonaDescanso6", -- nascer na área de descanso ao lado da zona da abelha
 }
 
 return Config

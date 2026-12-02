@@ -7,7 +7,9 @@
 --                 alguns com uma pinta escura na ponta.
 --   "Mosquito" -> "jangada": ovos castanhos em forma de tubo, de pé, muito juntos, numa
 --                 forma oval (flutua na água).
+--   "Besouro"  -> cacho compacto de ovos amarelo-alaranjados, de pé (numa folha).
 --   "Gafanhoto"-> casulo de terra aberto, com ovos alongados cor de creme em arcos.
+--   "Abelha"   -> pedaço de favo de mel com um ovo branco em cada célula.
 --   "Unico"    -> um só ovo grande com pintas (reserva, para insetos novos).
 -- A peça principal é "Base" (invisível); todos os ovos estão presos a ela por Motor6D, por
 -- isso a postura inteira pode ser soldada às mãos do jogador. O pivô fica no chão.
@@ -23,7 +25,25 @@ export type Options = {
 	Cor: Color3,
 	CorPintas: Color3,
 	Forma: string?,
+	Quantidade: number?, -- quantos ovos ficam (nil = todos)
 }
+
+-- Quantos ovos tem uma postura completa desta forma (guardado depois da 1.ª vez).
+local fullCounts: { [string]: number } = {}
+function Ovo.countFull(forma: string?, altura: number): number
+	local key = `{forma or "Unico"}:{altura}`
+	if not fullCounts[key] then
+		local probe = Ovo.build("Contagem", CFrame.identity, {
+			Altura = altura,
+			Cor = Color3.new(1, 1, 1),
+			CorPintas = Color3.new(1, 1, 1),
+			Forma = forma,
+		})
+		fullCounts[key] = (probe:GetAttribute("Ovos") :: number?) or 1
+		probe:Destroy()
+	end
+	return fullCounts[key]
+end
 
 local function vary(rng: Random, base: Color3, other: Color3, amount: number): Color3
 	return base:Lerp(other, rng:NextNumber(0, amount))
@@ -39,25 +59,38 @@ local function makeBase(b: Parts.Builder, size: Vector3): Part
 	return base
 end
 
-local function pulgao(b: Parts.Builder, s: number, o: Options)
-	local base = makeBase(b, Vector3.new(4.6 * s, 1.6 * s, 3.2 * s))
-	local rng = Random.new(11)
-	local spacing = 0.58 * s
+-- Cacho de ovos alongados, de pé, encostados (pulgão e besouro).
+-- rx/rz = raios da forma oval; hMin/hMax = altura dos ovos; w = largura; spacing = distância.
+local function uprightCluster(
+	b: Parts.Builder,
+	s: number,
+	o: Options,
+	rx: number,
+	rz: number,
+	hMin: number,
+	hMax: number,
+	w: number,
+	spacing: number,
+	seed: number
+)
+	local base = makeBase(b, Vector3.new(rx * 2.1 * s, hMax * 1.15 * s, rz * 2.2 * s))
+	local rng = Random.new(seed)
+	spacing *= s
 	local i = 0
-	for gx = -4, 4 do
-		for gz = -3, 3 do
+	for gx = -8, 8 do
+		for gz = -6, 6 do
 			-- Grelha desencontrada (como favos) recortada numa forma oval.
 			local x = gx * spacing + (if gz % 2 == 0 then 0 else spacing / 2)
 			local z = gz * spacing * 0.87
-			if (x / (2.2 * s)) ^ 2 + (z / (1.45 * s)) ^ 2 <= 1 then
+			if (x / (rx * s)) ^ 2 + (z / (rz * s)) ^ 2 <= 1 then
 				i += 1
-				local h = rng:NextNumber(1.15, 1.4) * s
+				local h = rng:NextNumber(hMin, hMax) * s
 				local center = Vector3.new(x, h / 2, z)
 				local egg = ellipsoid(
 					b,
 					`Ovo{i}`,
 					center,
-					Vector3.new(0.55 * s, h, 0.55 * s),
+					Vector3.new(w * s, h, w * s),
 					vary(rng, o.Cor, o.CorPintas, 0.35)
 				)
 				egg.Reflectance = 0.18
@@ -69,6 +102,16 @@ local function pulgao(b: Parts.Builder, s: number, o: Options)
 			end
 		end
 	end
+end
+
+-- Pulgão: cacho largo de ovos amarelos alongados.
+local function pulgao(b: Parts.Builder, s: number, o: Options)
+	uprightCluster(b, s, o, 2.2, 1.45, 1.15, 1.4, 0.55, 0.58, 11)
+end
+
+-- Besouro: cacho mais compacto e alto de ovos amarelo-alaranjados (como nas fotos).
+local function besouro(b: Parts.Builder, s: number, o: Options)
+	uprightCluster(b, s, o, 1.9, 1.25, 1.25, 1.55, 0.62, 0.6, 29)
 end
 
 local function formiga(b: Parts.Builder, s: number, o: Options)
@@ -194,6 +237,50 @@ local function gafanhoto(b: Parts.Builder, s: number, o: Options)
 	end
 end
 
+-- Abelha: pedaço de favo de mel (células de cera em grelha de favos) com um ovo branco,
+-- pequeno e alongado, de pé no fundo de cada célula. options.Cor = ovos, CorPintas = cera.
+-- Cada célula chama-se "Ponta{i}" (como o ovo "Ovo{i}") para sair junto com o ovo quando
+-- se usa Quantidade: a postura no ninho encolhe e o pedaço levado só tem as suas células.
+local function abelha(b: Parts.Builder, s: number, o: Options)
+	local base = makeBase(b, Vector3.new(4.4 * s, 1.4 * s, 3.6 * s))
+	local rng = Random.new(61)
+	local d = 0.6 * s
+	local h = 0.75 * s
+	local spacing = d * 1.02
+	local rx, rz = 2.0 * s, 1.6 * s
+	local i = 0
+	for gx = -8, 8 do
+		for gz = -7, 7 do
+			local x = gx * spacing + (if gz % 2 == 0 then 0 else spacing / 2)
+			local z = gz * spacing * 0.87
+			if (x / rx) ^ 2 + (z / rz) ^ 2 <= 1 then
+				i += 1
+				local foot = Vector3.new(x, 0, z)
+				local cell =
+					Parts.basePart(b, `Ponta{i}`, vary(rng, o.CorPintas, Color3.fromRGB(200, 130, 20), 0.3))
+				cell.Shape = Enum.PartType.Cylinder
+				cell.Size = Vector3.new(h, d, d)
+				cell.CFrame = b.origin
+					* CFrame.new(foot + Vector3.new(0, h / 2, 0))
+					* CFrame.Angles(0, 0, math.pi / 2)
+				cell.Material = Enum.Material.SmoothPlastic
+				cell.Reflectance = 0.2
+				cell.Transparency = 0.15
+				joint(b, base, cell, foot)
+				local eggPos = foot + Vector3.new(0, h * 0.75, 0)
+				local egg = ellipsoid(
+					b,
+					`Ovo{i}`,
+					eggPos,
+					Vector3.new(0.16 * s, 0.42 * s, 0.16 * s),
+					vary(rng, o.Cor, Color3.new(1, 1, 1), 0.3)
+				)
+				joint(b, cell, egg, eggPos)
+			end
+		end
+	end
+end
+
 local function unico(b: Parts.Builder, s: number, o: Options)
 	local h = 5 * s
 	local w = h * 0.72
@@ -219,8 +306,15 @@ local function unico(b: Parts.Builder, s: number, o: Options)
 	end
 end
 
-local FORMS =
-	{ Pulgao = pulgao, Formiga = formiga, Mosquito = mosquito, Gafanhoto = gafanhoto, Unico = unico }
+local FORMS = {
+	Pulgao = pulgao,
+	Besouro = besouro,
+	Formiga = formiga,
+	Mosquito = mosquito,
+	Gafanhoto = gafanhoto,
+	Abelha = abelha,
+	Unico = unico,
+}
 
 -- Cria a postura com o chão em origin. options.Altura = tamanho total (studs).
 function Ovo.build(name: string, origin: CFrame, options: Options): Model
@@ -228,6 +322,32 @@ function Ovo.build(name: string, origin: CFrame, options: Options): Model
 	local s = options.Altura / 5
 	local form = FORMS[options.Forma or "Unico"] or unico
 	form(b, s, options)
+
+	-- Quantidade: fica só com os primeiros N ovos (e as pintas/pontas deles). Serve para a
+	-- postura ir ficando mais pequena à medida que os jogadores levam ovos, e para o punhado
+	-- que o jogador leva nas mãos. O "Unico" é um só ovo e não se divide.
+	local total = 0
+	for _, item in b.model:GetChildren() do
+		local index = tonumber(string.match(item.Name, "^Ovo(%d+)$"))
+		if index then
+			total = math.max(total, index)
+		end
+	end
+	local keep = options.Quantidade
+	if keep and form ~= unico then
+		for _, item in b.model:GetChildren() do
+			local index = tonumber(
+				string.match(item.Name, "^Ovo(%d+)$")
+					or string.match(item.Name, "^Pinta(%d+)$")
+					or string.match(item.Name, "^Ponta(%d+)$")
+			)
+			if index and index > keep then
+				item:Destroy()
+			end
+		end
+		total = math.min(total, keep)
+	end
+	b.model:SetAttribute("Ovos", if form == unico then 1 else total)
 
 	local base = b.model.PrimaryPart :: BasePart
 	local light = Instance.new("PointLight")

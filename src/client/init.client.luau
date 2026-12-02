@@ -9,7 +9,6 @@ local Remotes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("R
 local Config = require(ReplicatedStorage:WaitForChild("Game"):WaitForChild("Config"))
 
 local player = Players.LocalPlayer
-local clickRemote = Remotes.get("Click")
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "HUD"
@@ -25,20 +24,28 @@ coins.TextScaled = true
 coins.Font = Enum.Font.GothamBold
 coins.Parent = gui
 
-local button = Instance.new("TextButton")
-button.Size = UDim2.fromOffset(220, 90)
-button.Position = UDim2.new(0.5, -110, 1, -130)
-button.BackgroundColor3 = Color3.fromRGB(60, 170, 90)
-button.TextColor3 = Color3.new(1, 1, 1)
-button.TextScaled = true
-button.Font = Enum.Font.GothamBold
-button.Text = "Clique!"
-button.Parent = gui
+local coinsCorner = Instance.new("UICorner")
+coinsCorner.CornerRadius = UDim.new(0, 12)
+coinsCorner.Parent = coins
 
-for _, element in { coins, button } do
+-- Botão "Clique!" da mecânica de exemplo do kit: só aparece se o jogo tiver Config.Click.
+if (Config :: any).Click then
+	local clickRemote = Remotes.get("Click")
+	local button = Instance.new("TextButton")
+	button.Size = UDim2.fromOffset(220, 90)
+	button.Position = UDim2.new(0.5, -110, 1, -130)
+	button.BackgroundColor3 = Color3.fromRGB(60, 170, 90)
+	button.TextColor3 = Color3.new(1, 1, 1)
+	button.TextScaled = true
+	button.Font = Enum.Font.GothamBold
+	button.Text = "Clique!"
+	button.Parent = gui
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 12)
-	corner.Parent = element
+	corner.Parent = button
+	button.Activated:Connect(function()
+		clickRemote:FireServer()
+	end)
 end
 
 local function refresh()
@@ -105,10 +112,6 @@ for _, attribute in { "Level", "XP", "XPNext" } do
 	player:GetAttributeChangedSignal(attribute):Connect(refreshLevel)
 end
 refreshLevel()
-
-button.Activated:Connect(function()
-	clickRemote:FireServer()
-end)
 
 -- Ecrã pisca a vermelho sempre que o jogador perde vida (qualquer dano, mesmo pequeno).
 local TweenService = game:GetService("TweenService")
@@ -238,6 +241,141 @@ player:GetAttributeChangedSignal("AvisoId"):Connect(function()
 			noticeLabel.Visible = false
 		end
 	end)
+end)
+
+-- Sons (genérico do kit). Os IDs estão em Config.Sons; nomes sem ID são ignorados.
+-- - remote "Som" (AudioService.play no servidor): som só para este jogador;
+-- - Config.Sons.Ambiente: som de fundo em repetição;
+-- - Config.MusicaZonas = { { Prefixo = "ZonaDescanso", Som = "MusicaDescanso" } }: música que
+--   entra suavemente enquanto o jogador está numa Part cujo nome começa pelo prefixo.
+local SoundService = game:GetService("SoundService")
+local soundsConfig: any = (Config :: any).Sons or {}
+
+local function soundId(name: string): string?
+	local value = soundsConfig[name]
+	if type(value) ~= "string" or value == "" then
+		return nil
+	end
+	local digits = string.match(value, "^rbxassetid://(%d+)$") or string.match(value, "^(%d+)$")
+	return if digits then `rbxassetid://{digits}` else nil
+end
+
+local function makeSound(name: string, looped: boolean, volume: number): Sound?
+	local id = soundId(name)
+	if not id then
+		return nil
+	end
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = id
+	sound.Looped = looped
+	sound.Volume = volume
+	sound.Parent = SoundService
+	return sound
+end
+
+local oneShots: { [string]: Sound } = {}
+task.spawn(function()
+	Remotes.get("Som").OnClientEvent:Connect(function(name: string)
+		if type(name) ~= "string" then
+			return
+		end
+		local sound = oneShots[name] or makeSound(name, false, soundsConfig.Volume or 0.7)
+		if sound then
+			oneShots[name] = sound
+			sound.TimePosition = 0
+			sound:Play()
+		end
+	end)
+end)
+
+local ambient = makeSound("Ambiente", true, soundsConfig.VolumeAmbiente or 0.3)
+if ambient then
+	ambient:Play()
+end
+
+local zoneMusic: { { prefix: string, sound: Sound, volume: number } } = {}
+for _, entry in (Config :: any).MusicaZonas or {} do
+	local volume = entry.Volume or 0.4
+	local sound = makeSound(entry.Som, true, 0)
+	if sound then
+		sound:Play()
+		table.insert(zoneMusic, { prefix = entry.Prefixo, sound = sound, volume = volume })
+	end
+end
+if #zoneMusic > 0 then
+	local TweenServiceMusic = game:GetService("TweenService")
+	local fadeMusic = TweenInfo.new(1.5)
+	local function insidePrefix(position: Vector3, prefix: string): boolean
+		for _, item in workspace:GetDescendants() do
+			if item:IsA("BasePart") and string.sub(item.Name, 1, #prefix) == prefix then
+				local p = item.CFrame:PointToObjectSpace(position)
+				local half = item.Size / 2
+				if math.abs(p.X) <= half.X and math.abs(p.Z) <= half.Z and math.abs(p.Y) <= half.Y + 30 then
+					return true
+				end
+			end
+		end
+		return false
+	end
+	task.spawn(function()
+		local playing: { [Sound]: boolean } = {}
+		while true do
+			task.wait(1)
+			local character = player.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local anyOn = false
+			for _, music in zoneMusic do
+				local on = root ~= nil and insidePrefix(root.Position, music.prefix)
+				anyOn = anyOn or on
+				if on ~= (playing[music.sound] == true) then
+					playing[music.sound] = on
+					TweenServiceMusic
+						:Create(music.sound, fadeMusic, { Volume = if on then music.volume else 0 })
+						:Play()
+				end
+			end
+			if ambient then
+				-- Com música a tocar, o ambiente baixa um pouco.
+				local target = (soundsConfig.VolumeAmbiente or 0.3) * (if anyOn then 0.4 else 1)
+				TweenServiceMusic:Create(ambient, fadeMusic, { Volume = target }):Play()
+			end
+		end
+	end)
+end
+
+-- Segurar com as duas mãos (genérico do kit): enquanto o atributo "Segurando" do jogador
+-- for verdadeiro, os braços ficam esticados para a frente, por cima da animação normal.
+-- Funciona com personagens R15 (RightShoulder/LeftShoulder) e R6 ("Right/Left Shoulder").
+local RunServiceHold = game:GetService("RunService")
+local HOLD_R15 = CFrame.Angles(math.rad(80), 0, 0)
+local HOLD_ELBOW = CFrame.Angles(math.rad(15), 0, 0)
+RunServiceHold.Stepped:Connect(function()
+	if player:GetAttribute("Segurando") ~= true then
+		return
+	end
+	local character = player.Character
+	if not character then
+		return
+	end
+	for _, side in { "Right", "Left" } do
+		local upper = character:FindFirstChild(`{side}UpperArm`)
+		local shoulder = upper and upper:FindFirstChild(`{side}Shoulder`)
+		if shoulder and shoulder:IsA("Motor6D") then
+			shoulder.Transform = HOLD_R15
+			local lower = character:FindFirstChild(`{side}LowerArm`)
+			local elbow = lower and lower:FindFirstChild(`{side}Elbow`)
+			if elbow and elbow:IsA("Motor6D") then
+				elbow.Transform = HOLD_ELBOW
+			end
+		else
+			local torso = character:FindFirstChild("Torso")
+			local r6 = torso and torso:FindFirstChild(`{side} Shoulder`)
+			if r6 and r6:IsA("Motor6D") then
+				r6.Transform = CFrame.Angles(0, 0, math.rad(if side == "Right" then 90 else -90))
+			end
+		end
+	end
 end)
 
 gui.Parent = player:WaitForChild("PlayerGui")

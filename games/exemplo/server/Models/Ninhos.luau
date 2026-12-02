@@ -174,6 +174,130 @@ function Ninhos.Poca(origin: CFrame): (Model, CFrame)
 	return b.model, origin * CFrame.new(0, 0.2, 0)
 end
 
+-- Formiga: fonte de comida das obreiras (migalhas de pão, cubos de açúcar e uma metade
+-- de morango caída).
+function Ninhos.Comida(origin: CFrame): Model
+	local b = Parts.newBuilder("Comida", origin)
+	local rng = Random.new(21)
+	local berry = ellipsoid(
+		b,
+		"Morango",
+		Vector3.new(0, 1.2, 0),
+		Vector3.new(3.2, 2.4, 3.6),
+		Color3.fromRGB(200, 35, 45)
+	)
+	berry.Material = Enum.Material.SmoothPlastic
+	berry.Reflectance = 0.15
+	deco(berry)
+	for i = 1, 10 do
+		local a = rng:NextNumber(0, math.pi * 2)
+		local r = rng:NextNumber(0.4, 1.5)
+		local seed = ellipsoid(
+			b,
+			`Semente{i}`,
+			Vector3.new(math.cos(a) * r, 1.2 + rng:NextNumber(0.4, 1.0), math.sin(a) * r),
+			Vector3.new(0.15, 0.2, 0.15),
+			Color3.fromRGB(240, 210, 90)
+		)
+		deco(seed)
+	end
+	local leafTop = ellipsoid(
+		b,
+		"FolhaMorango",
+		Vector3.new(0, 2.35, 0),
+		Vector3.new(2.2, 0.25, 2.2),
+		Color3.fromRGB(60, 140, 50)
+	)
+	deco(leafTop)
+	for i = 1, 14 do
+		local a = rng:NextNumber(0, math.pi * 2)
+		local r = rng:NextNumber(2.4, 4.2)
+		local sugar = i % 2 == 0
+		local size = rng:NextNumber(0.4, 0.8)
+		local crumb = Parts.basePart(
+			b,
+			if sugar then `Acucar{i}` else `Migalha{i}`,
+			if sugar then Color3.fromRGB(250, 250, 245) else Color3.fromRGB(205, 160, 95)
+		)
+		crumb.Size = Vector3.new(size, size * (if sugar then 1 else 0.6), size)
+		crumb.CFrame = origin
+			* CFrame.new(math.cos(a) * r, size * 0.35, math.sin(a) * r)
+			* CFrame.Angles(0, rng:NextNumber(0, math.pi), rng:NextNumber(-0.3, 0.3))
+		crumb.Material = if sugar then Enum.Material.Glass else Enum.Material.Sand
+		deco(crumb)
+	end
+	return b.model
+end
+
+-- Trilho de feromonas: faixa de terra mais escura e batida a ligar os pontos (coordenadas
+-- locais de "origin"), por onde as obreiras andam em fila.
+function Ninhos.Trilho(origin: CFrame, points: { Vector3 }): Model
+	local b = Parts.newBuilder("TrilhoFeromonas", origin)
+	for i = 1, #points - 1 do
+		local a = points[i] + Vector3.new(0, 0.06, 0)
+		local c = points[i + 1] + Vector3.new(0, 0.06, 0)
+		local strip = Parts.basePart(b, `Trilho{i}`, Color3.fromRGB(95, 70, 45))
+		strip.Size = Vector3.new(1.6, 0.1, (c - a).Magnitude)
+		strip.CFrame = origin * CFrame.lookAt((a + c) / 2, c)
+		strip.Material = Enum.Material.Ground
+		strip.Transparency = 0.35
+		deco(strip)
+	end
+	return b.model
+end
+
+-- Abelha: tronco cortado (dá para subir aos saltos) com o favo em cima e flores à volta.
+function Ninhos.Colmeia(origin: CFrame): (Model, CFrame)
+	local b = Parts.newBuilder("NinhoColmeia", origin)
+	local rng = Random.new(77)
+	local height = 3
+	local stump = Parts.basePart(b, "Tronco", Color3.fromRGB(110, 75, 45))
+	stump.Shape = Enum.PartType.Cylinder
+	stump.Size = Vector3.new(height, 6, 6)
+	stump.CFrame = origin * CFrame.new(0, height / 2, 0) * CFrame.Angles(0, 0, math.pi / 2)
+	stump.Material = Enum.Material.Wood
+	stump.Anchored = true
+	stump.CanCollide = true
+	local rings = Parts.basePart(b, "Aneis", Color3.fromRGB(190, 150, 100))
+	rings.Shape = Enum.PartType.Cylinder
+	rings.Size = Vector3.new(0.1, 5.2, 5.2)
+	rings.CFrame = origin * CFrame.new(0, height + 0.02, 0) * CFrame.Angles(0, 0, math.pi / 2)
+	rings.Material = Enum.Material.WoodPlanks
+	deco(rings)
+	local flowerColors = {
+		Color3.fromRGB(255, 220, 60),
+		Color3.fromRGB(240, 120, 180),
+		Color3.fromRGB(160, 110, 230),
+		Color3.fromRGB(255, 255, 255),
+		Color3.fromRGB(255, 150, 60),
+	}
+	for i = 1, 16 do
+		local a = rng:NextNumber(0, math.pi * 2)
+		local r = rng:NextNumber(4.5, 8)
+		local at = Vector3.new(math.cos(a) * r, 0, math.sin(a) * r)
+		local h = rng:NextNumber(1.2, 2.6)
+		local stem = segment(b, `Caule{i}`, at, at + Vector3.new(0, h, 0), 0.12, GRASS)
+		deco(stem)
+		local petals = ellipsoid(
+			b,
+			`Flor{i}`,
+			at + Vector3.new(0, h, 0),
+			Vector3.new(0.9, 0.3, 0.9),
+			flowerColors[(i % #flowerColors) + 1]
+		)
+		deco(petals)
+		local center = ellipsoid(
+			b,
+			`Miolo{i}`,
+			at + Vector3.new(0, h + 0.12, 0),
+			Vector3.new(0.3, 0.2, 0.3),
+			Color3.fromRGB(240, 170, 30)
+		)
+		deco(center)
+	end
+	return b.model, origin * CFrame.new(0, height, 0)
+end
+
 -- Gafanhoto: terra remexida, pedrinhas e relva; o casulo fica meio enterrado.
 function Ninhos.Toca(origin: CFrame): (Model, CFrame)
 	local b = Parts.newBuilder("NinhoToca", origin)

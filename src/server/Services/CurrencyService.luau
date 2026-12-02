@@ -62,12 +62,19 @@ end
 
 function CurrencyService.start()
 	DataService.Loaded:Connect(function(player: Player, data)
-		local leaderstats = Instance.new("Folder")
-		leaderstats.Name = "leaderstats"
-		local value = Instance.new("IntValue")
-		value.Name = Config.Currency.Name
-		value.Parent = leaderstats
-		leaderstats.Parent = player
+		-- Reaproveita a leaderstats se outro serviço (ex.: ProgressionService) já a criou:
+		-- duas pastas com o mesmo nome fazem a tabela de jogadores mostrar valores errados.
+		local leaderstats = player:FindFirstChild("leaderstats")
+		if not leaderstats then
+			leaderstats = Instance.new("Folder")
+			leaderstats.Name = "leaderstats"
+			leaderstats.Parent = player
+		end
+		if not (leaderstats :: Instance):FindFirstChild(Config.Currency.Name) then
+			local value = Instance.new("IntValue")
+			value.Name = Config.Currency.Name
+			value.Parent = leaderstats
+		end
 
 		-- Renda offline
 		local now = os.time()

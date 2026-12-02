@@ -62,7 +62,8 @@ local function bench(parent: Instance, at: CFrame)
 	seat.Anchored = true
 	seat.Transparency = 1
 	seat.Size = Vector3.new(5.5, 0.3, 1.8)
-	seat.CFrame = at * CFrame.new(0, 1.85, 0) * CFrame.Angles(0, math.pi, 0)
+	-- O Seat senta o personagem virado para a frente dele (-Z): costas para o encosto (+Z).
+	seat.CFrame = at * CFrame.new(0, 1.85, 0)
 	seat.Parent = parent
 end
 

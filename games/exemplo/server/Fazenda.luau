@@ -21,6 +21,7 @@ local Services = ServerScriptService:WaitForChild("Server"):WaitForChild("Servic
 local DataService = require(Services:WaitForChild("DataService")) :: any
 local CurrencyService = require(Services:WaitForChild("CurrencyService")) :: any
 local ProgressionService = require(Services:WaitForChild("ProgressionService")) :: any
+local AudioService = require(Services:WaitForChild("AudioService")) :: any
 local Models = script.Parent:WaitForChild("Models")
 local Ovo = require(Models:WaitForChild("Ovo")) :: any
 local ZoneEnemy = require(script.Parent:WaitForChild("ZoneEnemy")) :: any
@@ -43,6 +44,7 @@ local plots: { Plot } = {}
 local plotOf: { [Player]: Plot } = {}
 local shown: { [Player]: { [number]: Shown } } = {}
 local pending: { [Player]: number } = {} -- moedas fracionárias ainda por pagar
+local coinSoundAt: { [Player]: number } = {} -- quando tocou o som das moedas pela última vez
 
 local SLOT_COLUMNS = 4
 local BARN_LENGTH = 34 -- espaço reservado ao celeiro numa ponta da fazenda
@@ -158,15 +160,33 @@ local function buildShown(plot: Plot, index: number, entry: Entry, stage: string
 			Forma = info.FormaOvo,
 		})
 	else
-		local builder = Models:FindFirstChild(info.Build)
-		if not builder then
-			warn(`[Fazenda] modelo "{info.Build}" não encontrado em Models`)
-			return nil
+		if info.Template then
+			-- Inseto feito a partir de um molde (ex.: Toolbox) guardado no ServerStorage.
+			local template = ZoneEnemy.findTemplate(info.Template)
+			if not template then
+				warn(`[Fazenda] molde "{info.Template}" não encontrado no ServerStorage`)
+				return nil
+			end
+			model = template:Clone()
+			model.Name = `{entry.Tipo}{index}`
+			-- Segurança: nada de scripts vindos de fora.
+			for _, item in model:GetDescendants() do
+				if item:IsA("BaseScript") then
+					item:Destroy()
+				end
+			end
+			model:PivotTo(at)
+		else
+			local builder = Models:FindFirstChild(info.Build)
+			if not builder then
+				warn(`[Fazenda] modelo "{info.Build}" não encontrado em Models`)
+				return nil
+			end
+			model = (require(builder) :: any).build(`{entry.Tipo}{index}`, at)
 		end
-		model = (require(builder) :: any).build(`{entry.Tipo}{index}`, at)
 		local scale = info.EscalaFazenda * (if stage == "Bebe" then 0.55 else 1)
 		if scale ~= 1 then
-			model:ScaleTo(scale)
+			model:ScaleTo(model:GetScale() * scale) -- relativo ao tamanho atual (moldes já podem vir escalados)
 			-- ScaleTo encolhe à volta do pivô: volta a pousar no chão.
 			local box, size = model:GetBoundingBox()
 			local bottom = box.Position.Y - size.Y / 2
@@ -212,6 +232,9 @@ local function refresh(player: Player)
 			local stage, remaining = stageOf(entry, now, factor)
 			local current = list[index]
 			if not current or current.stage ~= stage then
+				if current and current.stage == "Ovo" and stage == "Bebe" then
+					AudioService.play(player, "Chocar") -- os ovos acabaram de chocar
+				end
 				if current and current.model then
 					current.model:Destroy()
 				end
@@ -567,6 +590,7 @@ local function releasePlot(player: Player)
 	local plot = plotOf[player]
 	clearShown(player)
 	pending[player] = nil
+	coinSoundAt[player] = nil
 	if plot then
 		plot.owner = nil
 		plotOf[player] = nil
@@ -704,6 +728,7 @@ local function startAsync()
 	Players.PlayerRemoving:Connect(releasePlot)
 	-- Ao subir de nível, a placa mostra a nova velocidade.
 	ProgressionService.LevelUp:Connect(function(player: Player)
+		AudioService.play(player, "SubirNivel")
 		local plot = plotOf[player]
 		if plot then
 			setSign(plot, signText(player))
@@ -732,6 +757,11 @@ local function startAsync()
 					local whole = math.floor(owed)
 					if whole > 0 then
 						CurrencyService.add(player, whole, true)
+						-- Som das moedas de vez em quando (não a cada segundo, para não cansar).
+						if now - (coinSoundAt[player] or 0) >= 10 then
+							coinSoundAt[player] = now
+							AudioService.play(player, "Moedas")
+						end
 					end
 					pending[player] = owed - whole
 					refresh(player)

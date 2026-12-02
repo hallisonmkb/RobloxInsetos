@@ -18,6 +18,7 @@ type EnemyConfig = {
 	Model: string,
 	Zone: string,
 	Build: string?, -- usa um modelo próprio de games/<jogo>/server/Models/<Build>.luau
+	Template: string?, -- ou cópias de um modelo-molde com este nome guardado no ServerStorage
 	Count: number?, -- quantos iguais criar (só com Build); nomes Model1, Model2, ...
 	Damage: number,
 	AttackRange: number,
@@ -54,7 +55,15 @@ type EnemyConfig = {
 	LegSwing: number?, -- graus que a pata vai para a frente/trás a cada passo
 	LegLift: number?, -- graus que a pata levanta a cada passo
 	AttackSound: string?, -- som ao atacar: nome de um Sound do modelo ou ID de áudio
-	LoopSound: string?, -- som contínuo (ex.: zumbido do mosquito): ID de áudio
+	LoopSound: string?, -- som contínuo: zumbido (voadores, no ar) ou passos (andantes, a andar)
+	HopSound: string?, -- som de cada salto (ex.: gafanhoto): ID de áudio
+	CarregaOvos: boolean?, -- formigas obreiras: levam ovos de um formigueiro para o outro
+	DormirEspalhado: boolean?, -- dorme num sítio seu, sorteado pela zona (não no centro)
+	Guarda: boolean?, -- soldado: patrulha e dorme à volta dos formigueiros
+	Alarme: boolean?, -- ao morder, chama as companheiras por perto (feromona de alarme)
+	Antenar: boolean?, -- ao cruzar outra do mesmo tipo, param e tocam as antenas
+	Rancor: boolean?, -- ataca de mais longe quem roubou ovos na zona há pouco
+	RancorAggro: number?, -- distância de ataque a quem tem rancor (studs)
 	Lunge: number?, -- studs que o corpo avança ao atacar
 	LungePitch: number?, -- graus que a cabeça baixa ao atacar
 	LegParts: { string }?, -- nomes das peças do 1º segmento de cada pata (quando não seguem o padrão)
@@ -474,6 +483,82 @@ local function findCarrier(from: Vector3, center: Vector3, leash: number): (Huma
 	return best, bestRoot
 end
 
+-- Quem está a perseguir cada jogador: só os MAX_HUNTERS insetos mais perto dele atacam; os
+-- outros esperam (e entram se um dos mais perto ficar para trás).
+local MAX_HUNTERS: number = ((Config :: any).Perseguicao and (Config :: any).Perseguicao.MaxPorJogador) or 3
+local hunters: { [Humanoid]: { [any]: { dist: number, at: number } } } = {}
+
+-- Regista a distância deste inseto ao alvo e diz se está entre os mais perto.
+local function mayHunt(target: Humanoid, me: any, dist: number): boolean
+	local list = hunters[target]
+	if not list then
+		list = {}
+		hunters[target] = list
+	end
+	local now = os.clock()
+	list[me] = { dist = dist, at = now }
+	local closer = 0
+	for other, info in list do
+		if now - info.at > 0.5 then
+			list[other] = nil -- deixou de perseguir
+		elseif other ~= me and info.dist < dist then
+			closer += 1
+		end
+	end
+	return closer < MAX_HUNTERS
+end
+
+-- Formigas (e outros com Alarme/Antenar): posições de cada inseto por zona, para se
+-- "tocarem" com as antenas ao cruzar, e o último alarme (feromona) de cada zona.
+local zoneMembers: { [BasePart]: { [Model]: Vector3 } } = {}
+local zoneAlarms: { [BasePart]: { pos: Vector3, untilT: number } } = {}
+
+local function stopHunting(target: Humanoid?, me: any)
+	local list = target and hunters[target]
+	if list then
+		list[me] = nil
+	end
+end
+
+-- Altura do chão (sólido) por baixo de uma posição: deixa os andantes subir formigueiros,
+-- folhas, etc. Ignora os personagens e tudo sem colisão (insetos, ovos).
+local groundParams = RaycastParams.new()
+groundParams.FilterType = Enum.RaycastFilterType.Exclude
+groundParams.RespectCanCollide = true
+local groundFilterAt = -math.huge
+local function groundY(position: Vector3): number?
+	if os.clock() - groundFilterAt > 1 then
+		groundFilterAt = os.clock()
+		local characters = {}
+		for _, player in Players:GetPlayers() do
+			if player.Character then
+				table.insert(characters, player.Character)
+			end
+		end
+		groundParams.FilterDescendantsInstances = characters
+	end
+	local hit = workspace:Raycast(position + Vector3.new(0, 25, 0), Vector3.new(0, -60, 0), groundParams)
+	return if hit then hit.Position.Y else nil
+end
+
+-- Modelo-molde (Template): procurado no ServerStorage, depois no ReplicatedStorage e por fim
+-- no Workspace. No Workspace o molde fica visível e parado, por isso o lugar certo é o
+-- ServerStorage. Os scripts que vierem com ele são apagados nas cópias (neutralize).
+local function findTemplate(templateName: string): Model?
+	local ServerStorage = game:GetService("ServerStorage")
+	for _, place in { ServerStorage :: Instance, ReplicatedStorage, workspace } do
+		local found = place:FindFirstChild(templateName, true)
+		if found and found:IsA("Model") then
+			if place == workspace then
+				warn(`[ZoneEnemy] o molde "{templateName}" está no Workspace; mova-o para o ServerStorage`)
+			end
+			return found
+		end
+	end
+	return nil
+end
+ZoneEnemy.findTemplate = findTemplate
+
 local function randomXZ(zone: BasePart, margin: number): (number, number)
 	local half = zone.Size / 2
 	local x = (math.random() * 2 - 1) * math.max(half.X - margin, 0)
@@ -527,6 +612,27 @@ local function run(cfg: EnemyConfig, name: string)
 		local built = (require(builder) :: any).build(name, spawnAt) :: Model
 		built.Parent = workspace
 		model = built
+	elseif cfg.Template then
+		-- Cópia de um modelo-molde (ex.: da Toolbox) guardado no ServerStorage.
+		local template = findTemplate(cfg.Template)
+		if not template then
+			warn(
+				`[ZoneEnemy] molde "{cfg.Template}" não encontrado: ponha o modelo no ServerStorage com esse nome`
+			)
+			return
+		end
+		local copy = template:Clone()
+		copy.Name = name
+		local sx, sz = randomXZ(zone, cfg.EdgeMargin)
+		local spawnAt = zone.CFrame
+			* CFrame.new(sx, zone.Size.Y / 2, sz)
+			* CFrame.Angles(0, math.random() * math.pi * 2, 0)
+		copy:PivotTo(spawnAt)
+		-- Pousa a parte de baixo do modelo no chão da zona.
+		local box, size = copy:GetBoundingBox()
+		copy:PivotTo(copy:GetPivot() + Vector3.new(0, spawnAt.Position.Y - (box.Position.Y - size.Y / 2), 0))
+		copy.Parent = workspace
+		model = copy
 	else
 		model = findInWorkspace(name)
 	end
@@ -549,6 +655,7 @@ local function run(cfg: EnemyConfig, name: string)
 	if loopSound then
 		loopSound:Play()
 	end
+	local hopSound = findSound(model, cfg.HopSound, false)
 	local lunge = cfg.Lunge or 1
 	local lungePitch = math.rad(cfg.LungePitch or 12)
 	local biteUntil = 0
@@ -618,7 +725,38 @@ local function run(cfg: EnemyConfig, name: string)
 	-- centro da zona) e fica quieto, virado para o ovo. Sem o atributo, está sempre acordado.
 	local homeAngle = math.random() * math.pi * 2
 	local homeExtra = 2 + math.random() * 3
+	-- DormirEspalhado: cada um dorme num sítio seu, sorteado pela zona inteira (em vez de
+	-- todos à volta do centro). Fica espalhado de forma mais ou menos uniforme.
+	local spreadX, spreadZ = randomXZ(zone, cfg.EdgeMargin + 4)
+	do
+		-- Grelha: o inseto N de Count fica no quadrado N, num ponto ao calhas dentro dele.
+		local index = tonumber(string.match(name, "(%d+)$"))
+		local count = math.max(1, math.floor((cfg :: any).Count or 1))
+		if index and count > 1 then
+			local cols = math.ceil(math.sqrt(count))
+			local rows = math.ceil(count / cols)
+			local col = (index - 1) % cols
+			local row = (index - 1) // cols
+			local half = zone.Size / 2
+			local usableX = math.max(half.X - cfg.EdgeMargin - 4, 1) * 2
+			local usableZ = math.max(half.Z - cfg.EdgeMargin - 4, 1) * 2
+			local cellX, cellZ = usableX / cols, usableZ / rows
+			spreadX = -usableX / 2 + cellX * (col + 0.2 + math.random() * 0.6)
+			spreadZ = -usableZ / 2 + cellZ * (row + 0.2 + math.random() * 0.6)
+		end
+	end
+	local guardMoundIndex = math.random(1, 2)
 	local function homeXZ(): (number, number)
+		if cfg.DormirEspalhado then
+			return spreadX, spreadZ
+		end
+		if cfg.Guarda then
+			-- Soldado: dorme de guarda à volta de um dos formigueiros.
+			local mound = zone:GetAttribute(`Formigueiro{guardMoundIndex}`)
+			if typeof(mound) == "Vector3" then
+				return mound.X + math.cos(homeAngle) * 10, mound.Z + math.sin(homeAngle) * 10
+			end
+		end
 		local radius = (zone:GetAttribute("NinhoRaio") :: number? or 6) + homeExtra
 		return math.cos(homeAngle) * radius, math.sin(homeAngle) * radius
 	end
@@ -633,6 +771,42 @@ local function run(cfg: EnemyConfig, name: string)
 	local mode = if math.random() < sleepChance then "dormir" else "passear"
 	local modeUntil = os.clock() + math.random(10, 40)
 	local hunting = false
+	local lastTarget: Humanoid? = nil
+
+	-- Formigas obreiras (CarregaOvos): a passear, vão de um formigueiro ao outro (atributos
+	-- Formigueiro1/2 da zona, postos pelo módulo Ovos) com um ovo nas mandíbulas.
+	local carriesEggs = cfg.CarregaOvos == true
+	local TRAIL = { "Formigueiro1", "Formigueiro2", "Comida" }
+	local trailIndex = math.random(1, #TRAIL)
+	local meetUntil, meetCooldown = 0, os.clock() + math.random() * 5
+	local meetX, meetZ = 0, 0
+	local eggVisual: BasePart? = nil
+	if carriesEggs and model.PrimaryPart then
+		local head = model:FindFirstChild("Head", true)
+		local holder = if head and head:IsA("BasePart") then head else model.PrimaryPart
+		local egg = Instance.new("Part")
+		egg.Name = "OvoNaBoca"
+		egg.Shape = Enum.PartType.Ball
+		egg.Size = Vector3.new(0.5, 0.5, 0.5)
+		egg.Color = Color3.fromRGB(240, 230, 200)
+		egg.Material = Enum.Material.SmoothPlastic
+		egg.CanCollide = false
+		egg.CanQuery = false
+		egg.Massless = true
+		egg.Transparency = 1
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Scale = Vector3.new(1, 1, 2.2) -- alongado, como um grão de arroz
+		mesh.Parent = egg
+		local _, headSize = model:GetBoundingBox()
+		egg.CFrame = holder.CFrame * CFrame.new(0, -0.1, -headSize.Z * 0.12 - 0.4)
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = holder
+		weld.Part1 = egg
+		weld.Parent = egg
+		egg.Parent = model
+		eggVisual = egg
+	end
 
 	local hasInsectLegs = false
 	for _, joint in joints or {} do
@@ -676,7 +850,19 @@ local function run(cfg: EnemyConfig, name: string)
 			-- Alguém com ovos na zona (ou já a ser perseguido): persegue quem leva ovos.
 			if alarm == true or hunting then
 				humanoid, root = findCarrier(position, zone.Position, leash)
+				-- Só os insetos mais perto do alvo atacam; os outros continuam a vida deles.
+				if
+					humanoid
+					and root
+					and not mayHunt(humanoid, model, (root.Position - position).Magnitude)
+				then
+					humanoid, root = nil, nil
+				end
 			end
+			if lastTarget and lastTarget ~= humanoid then
+				stopHunting(lastTarget, model)
+			end
+			lastTarget = humanoid
 			hunting = humanoid ~= nil
 			if not hunting then
 				-- Vida própria: muda de vez em quando entre dormir e passear.
@@ -685,15 +871,23 @@ local function run(cfg: EnemyConfig, name: string)
 					modeUntil = now + (if mode == "dormir" then math.random(20, 60) else math.random(15, 40))
 				end
 				if mode == "passear" then
-					-- A passear: ataca quem se aproximar demasiado (dentro da zona dele).
+					-- A passear: ataca quem se aproximar demasiado (dentro da zona dele). Quem roubou
+					-- ovos aqui há pouco (rancor) é atacado de mais longe, mesmo já sem ovos.
 					local h, r = findTarget(zone, position, ceiling)
-					if
-						h
-						and r
-						and (r.Position - position).Magnitude <= aggroRange
-						and not isSafe(r.Position)
-					then
-						humanoid, root = h, r
+					if h and r and not isSafe(r.Position) then
+						local range = aggroRange
+						if cfg.Rancor then
+							local thief = Players:GetPlayerFromCharacter(h.Parent)
+							local untilT = thief and thief:GetAttribute(`Rancor{zone.Name}`)
+							if type(untilT) == "number" and untilT > os.time() then
+								range = cfg.RancorAggro or 30
+							end
+						end
+						local dist = (r.Position - position).Magnitude
+						if dist <= range and mayHunt(h, model, dist) then
+							humanoid, root = h, r
+							lastTarget = h
+						end
 					end
 				else
 					asleep = true
@@ -701,6 +895,7 @@ local function run(cfg: EnemyConfig, name: string)
 			end
 		end
 		local sleeping = false -- já está no lugar, a dormir
+		local excited = false -- antenas agitadas (alarme ou a "conversar" com outra formiga)
 
 		-- Pousar / levantar voo. Se vir um jogador, levanta voo logo para atacar.
 		if canLand then
@@ -737,6 +932,10 @@ local function run(cfg: EnemyConfig, name: string)
 				lastAttack = now
 				biteUntil = now + ATTACK_TIME
 				humanoid:TakeDamage(cfg.Damage)
+				if cfg.Alarme then
+					-- Feromona de alarme: chama as companheiras que andam por perto.
+					zoneAlarms[zone] = { pos = root.Position, untilT = now + 8 }
+				end
 				if attackSound then
 					attackSound:Play()
 				end
@@ -761,8 +960,45 @@ local function run(cfg: EnemyConfig, name: string)
 				pausedUntil = now + math.random() * wanderPause
 			end
 			if now >= nextWander or (arrived and now >= pausedUntil) then
-				wanderX, wanderZ = randomXZ(zone, cfg.EdgeMargin)
-				nextWander = now + math.random(3, 6)
+				local stop = if carriesEggs then zone:GetAttribute(TRAIL[trailIndex]) else nil
+				local guardMound = if cfg.Guarda
+					then zone:GetAttribute(`Formigueiro{math.random(1, 2)}`)
+					else nil
+				if typeof(stop) == "Vector3" then
+					-- Obreira no trilho de feromonas: Formigueiro1 -> Formigueiro2 -> Comida -> ...
+					-- Pega num ovo no formigueiro 1, larga-o no 2; pega comida e leva-a para o 1.
+					if arrived and eggVisual then
+						local here = TRAIL[trailIndex]
+						if here == "Formigueiro1" then
+							eggVisual.Color = Color3.fromRGB(240, 230, 200) -- ovo
+							eggVisual.Transparency = 0
+						elseif here == "Comida" then
+							eggVisual.Color = Color3.fromRGB(205, 160, 95) -- migalha
+							eggVisual.Transparency = 0
+						else
+							eggVisual.Transparency = 1
+						end
+					end
+					if arrived then
+						trailIndex = trailIndex % #TRAIL + 1
+					end
+					local nextStop = zone:GetAttribute(TRAIL[trailIndex])
+					local target = if typeof(nextStop) == "Vector3" then nextStop else stop
+					-- Pouco desvio: andam quase em fila pelo trilho.
+					wanderX = target.X + (math.random() * 2 - 1) * 0.6
+					wanderZ = target.Z + (math.random() * 2 - 1) * 0.6
+					nextWander = now + 60
+				elseif typeof(guardMound) == "Vector3" then
+					-- Soldado: patrulha à volta dos formigueiros.
+					local a = math.random() * math.pi * 2
+					local r = 7 + math.random() * 7
+					wanderX = guardMound.X + math.cos(a) * r
+					wanderZ = guardMound.Z + math.sin(a) * r
+					nextWander = now + math.random(4, 8)
+				else
+					wanderX, wanderZ = randomXZ(zone, cfg.EdgeMargin)
+					nextWander = now + math.random(3, 6)
+				end
 				pausedHere = false
 			end
 			goalX, goalZ = wanderX, wanderZ
@@ -775,6 +1011,41 @@ local function run(cfg: EnemyConfig, name: string)
 			else
 				speed = cfg.WanderSpeed
 			end
+
+			-- Feromona de alarme: corre para onde uma companheira mordeu alguém.
+			local alarmInfo = if cfg.Alarme then zoneAlarms[zone] else nil
+			if alarmInfo and now < alarmInfo.untilT and (alarmInfo.pos - position).Magnitude < 40 then
+				local alarmLocal = toLocal(zone, alarmInfo.pos)
+				goalX, goalZ =
+					alarmLocal.X + (math.random() - 0.5) * 6, alarmLocal.Z + (math.random() - 0.5) * 6
+				speed = cfg.ChaseSpeed * 0.8
+				excited = true
+			elseif cfg.Antenar then
+				-- Ao cruzar outra formiga: param, viram-se uma para a outra e tocam as antenas.
+				if now < meetUntil then
+					goalX, goalZ = meetX, meetZ
+					speed = 0
+					excited = true
+				elseif now >= meetCooldown then
+					for other, otherPos in zoneMembers[zone] or {} do
+						if other ~= model and other.Parent and (otherPos - position).Magnitude < 2.6 then
+							local otherLocal = toLocal(zone, otherPos)
+							meetX, meetZ = otherLocal.X, otherLocal.Z
+							meetUntil = now + 1.2
+							meetCooldown = now + 5 + math.random() * 4
+							break
+						end
+					end
+				end
+			end
+		end
+		if cfg.Antenar then
+			local members = zoneMembers[zone]
+			if not members then
+				members = {}
+				zoneMembers[zone] = members
+			end
+			members[model] = position
 		end
 
 		local flatDelta = Vector2.new(goalX - x, goalZ - z)
@@ -827,6 +1098,9 @@ local function run(cfg: EnemyConfig, name: string)
 		local inHop = hopT < 1
 		if canHop and not asleep and not inHop and now >= nextHop and distance > cfg.AttackRange then
 			hopStart, hopT, inHop = now, 0, true
+			if hopSound then
+				hopSound:Play()
+			end
 			local wait = randomRange(cfg.HopInterval, 3) * (if humanoid then 0.5 else 1)
 			nextHop = now + hopTime + wait
 		end
@@ -844,6 +1118,16 @@ local function run(cfg: EnemyConfig, name: string)
 		local wobbleX, wobbleZ = 0, 0
 		if flying then
 			height += math.clamp(goalHeight - height, -verticalSpeed * dt, verticalSpeed * dt)
+		else
+			-- Andantes seguem o relevo: sobem formigueiros, folhas, etc.
+			local floor = groundY(zonePoint(zone, x, z, nil, 0))
+			local zoneTop = zone.Position.Y + zone.Size.Y / 2
+			local surface = if floor then math.max(floor - zoneTop, 0) else 0
+			height += (groundHeight + surface - height) * math.min(1, dt * 15)
+		end
+		-- Com um alvo (a atacar), a obreira larga o ovo que levava.
+		if humanoid and eggVisual then
+			eggVisual.Transparency = 1
 		end
 		if not onGround then
 			-- No ar: balança e treme como um mosquito. Perto do chão, treme menos.
@@ -875,11 +1159,12 @@ local function run(cfg: EnemyConfig, name: string)
 		pitch -= lungePitch * bite
 		model:PivotTo(CFrame.lookAt(basePos, basePos + forward) * CFrame.Angles(pitch, 0, roll) * facing)
 
-		-- Zumbido só enquanto está no ar.
+		-- Som contínuo: nos voadores (zumbido) só no ar; nos andantes (passos) só a andar.
 		if loopSound then
-			if onGround and loopSound.IsPlaying then
+			local on = if flying then not onGround else currentSpeed > 0.5
+			if not on and loopSound.IsPlaying then
 				loopSound:Pause()
-			elseif not onGround and not loopSound.IsPlaying then
+			elseif on and not loopSound.IsPlaying then
 				loopSound:Resume()
 			end
 		end
@@ -902,7 +1187,7 @@ local function run(cfg: EnemyConfig, name: string)
 				wingFlap,
 				wingRate,
 				kick,
-				if humanoid then 1 elseif sleeping then -0.6 else 0 -- a dormir: antenas lentas
+				if humanoid or excited then 1 elseif sleeping then -0.6 else 0 -- a dormir: antenas lentas
 			)
 		end
 	end)
@@ -975,8 +1260,8 @@ function ZoneEnemy.start()
 	for _, cfg in Config.Enemies do
 		-- Count > 1: vários inimigos iguais (só com modelos próprios), chamados Nome1, Nome2, ...
 		local count = math.max(1, math.floor((cfg :: any).Count or 1))
-		if count > 1 and not (cfg :: any).Build then
-			warn(`[ZoneEnemy] "{cfg.Model}": Count só funciona com Build (modelo próprio); a criar 1`)
+		if count > 1 and not (cfg :: any).Build and not (cfg :: any).Template then
+			warn(`[ZoneEnemy] "{cfg.Model}": Count só funciona com Build ou Template; a criar 1`)
 			count = 1
 		end
 		for i = 1, count do

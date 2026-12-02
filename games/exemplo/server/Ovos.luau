@@ -23,6 +23,10 @@ local Ovo = require(Models:WaitForChild("Ovo")) :: any
 local Ninhos = require(Models:WaitForChild("Ninhos")) :: any
 local Fazenda = require(script.Parent:WaitForChild("Fazenda")) :: any
 local Remotes = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Remotes"))
+local ServerScriptService = game:GetService("ServerScriptService")
+local AudioService = require(
+	ServerScriptService:WaitForChild("Server"):WaitForChild("Services"):WaitForChild("AudioService")
+) :: any
 
 local Ovos = {}
 
@@ -41,10 +45,13 @@ type Spot = {
 	base: CFrame, -- onde fica a base da postura
 	egg: Model?,
 	respawnAt: number?,
+	total: number, -- ovos de uma postura completa
+	remaining: number, -- ovos que ainda lá estão
 }
 type Carry = {
 	spot: Spot,
 	model: Model,
+	count: number, -- quantos ovos leva
 	inZone: boolean, -- ainda não saiu da zona de onde veio
 	warnedFull: boolean,
 	healthConn: RBXScriptConnection?, -- deteta quando é picado
@@ -107,7 +114,7 @@ local pickUp: (Player, Model, Spot) -> ()
 
 -- Posturas caídas no chão (soltas pelo jogador ou ao ser picado): voltam ao ninho se
 -- ninguém as apanhar a tempo.
-local loose: { [Model]: { spot: Spot, expiresAt: number } } = {}
+local loose: { [Model]: { spot: Spot, expiresAt: number, count: number } } = {}
 
 local function addPrompt(egg: Model, spot: Spot)
 	local info = spot.zone.info
@@ -126,21 +133,46 @@ local function addPrompt(egg: Model, spot: Spot)
 	end)
 end
 
-local function spawnEgg(spot: Spot)
-	if spot.egg then
-		return
-	end
+local function buildEggs(spot: Spot, amount: number, at: CFrame): Model
 	local info = spot.zone.info
-	local egg = Ovo.build(`Ovo{spot.zone.tipo}{spot.index}`, spot.base, {
+	return Ovo.build(`Ovo{spot.zone.tipo}{spot.index}`, at, {
 		Altura = Config.Ovos.Altura,
 		Cor = info.CorOvo,
 		CorPintas = info.CorPintas,
 		Forma = info.FormaOvo,
+		Quantidade = amount,
 	}) :: Model
-	addPrompt(egg, spot)
-	egg.Parent = spot.zone.folder
-	spot.egg = egg
+end
+
+-- Volta a desenhar a postura do sítio com os ovos que restam (nada, se já não restar nenhum).
+local function rebuild(spot: Spot)
+	if spot.egg then
+		spot.egg:Destroy()
+		spot.egg = nil
+	end
+	if spot.remaining > 0 then
+		local egg = buildEggs(spot, spot.remaining, spot.base)
+		addPrompt(egg, spot)
+		egg.Parent = spot.zone.folder
+		spot.egg = egg
+	end
+end
+
+-- Postura nova e completa no sítio.
+local function spawnEgg(spot: Spot)
+	if spot.egg then
+		return
+	end
+	spot.remaining = spot.total
 	spot.respawnAt = nil
+	rebuild(spot)
+end
+
+-- Devolve ovos à postura do sítio (ex.: o jogador morreu na zona).
+local function restore(spot: Spot, amount: number)
+	spot.remaining = math.min(spot.total, spot.remaining + amount)
+	spot.respawnAt = nil
+	rebuild(spot)
 end
 
 local function scheduleRespawn(spot: Spot)
@@ -157,6 +189,7 @@ local function clearCarrying(player: Player)
 	carrying[player] = nil
 	if player.Parent then
 		player:SetAttribute("CarregandoOvo", nil)
+		player:SetAttribute("Segurando", nil)
 		player:SetAttribute("Estado", nil)
 		player:SetAttribute("Acao", nil)
 	end
@@ -177,9 +210,15 @@ pickUp = function(player: Player, egg: Model, spot: Spot)
 		return
 	end
 
+	local count: number
 	if spot.egg == egg then
-		spot.egg = nil
+		-- Da postura do ninho leva só um punhado; o resto fica lá.
+		count = math.min(spot.remaining, math.ceil(spot.total / Config.Ovos.VezesPorPostura))
+		spot.remaining -= count
+		rebuild(spot)
+		egg = buildEggs(spot, count, spot.base)
 	else
+		count = (loose[egg] :: any).count
 		loose[egg] = nil
 	end
 	local prompt = egg:FindFirstChildWhichIsA("ProximityPrompt", true)
@@ -196,8 +235,23 @@ pickUp = function(player: Player, egg: Model, spot: Spot)
 			item.CanTouch = false
 		end
 	end
-	local _, size = egg:GetBoundingBox()
-	egg:PivotTo(root.CFrame * CFrame.new(0, -2.6, -(size.Z / 2 + 0.9)))
+	-- Nas mãos: o centro dos ovos (sem a peça invisível "Base", que tem o tamanho da postura
+	-- inteira) fica à altura do peito, logo à frente dos braços esticados.
+	local pivot = egg:GetPivot()
+	local minV = Vector3.new(math.huge, math.huge, math.huge)
+	local maxV = -minV
+	for _, item in egg:GetDescendants() do
+		if item:IsA("BasePart") and item ~= egg.PrimaryPart then
+			local p = pivot:PointToObjectSpace(item.Position)
+			local half = item.Size / 2
+			minV = minV:Min(p - half)
+			maxV = maxV:Max(p + half)
+		end
+	end
+	local center = if minV.X <= maxV.X then (minV + maxV) / 2 else Vector3.zero
+	local depth = if minV.Z <= maxV.Z then maxV.Z - minV.Z else 2
+	local hold = root.CFrame * CFrame.new(0, 0.2, -(1.4 + depth / 2))
+	egg:PivotTo(hold * CFrame.new(-center))
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0 = root
 	weld.Part1 = egg.PrimaryPart
@@ -207,7 +261,8 @@ pickUp = function(player: Player, egg: Model, spot: Spot)
 	local info = spot.zone.info
 	-- Só acorda os insetos se a postura for apanhada dentro da zona deles.
 	local inZone = isInZone(spot.zone.zone, root.Position)
-	local carry: Carry = { spot = spot, model = egg, inZone = inZone, warnedFull = false, healthConn = nil }
+	local carry: Carry =
+		{ spot = spot, model = egg, count = count, inZone = inZone, warnedFull = false, healthConn = nil }
 	carrying[player] = carry
 	-- Se for picado (perder vida), deixa cair os ovos.
 	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
@@ -221,6 +276,7 @@ pickUp = function(player: Player, egg: Model, spot: Spot)
 		end)
 	end
 	player:SetAttribute("CarregandoOvo", info.Nome)
+	player:SetAttribute("Segurando", true) -- o cliente põe os braços a segurar
 	local lot = player:GetAttribute("LoteFazenda")
 	local destination = if type(lot) == "number"
 		then `o teu lote {lot} da fazenda (feixe de luz)`
@@ -228,7 +284,11 @@ pickUp = function(player: Player, egg: Model, spot: Spot)
 	player:SetAttribute("Estado", `A levar ovos de {info.Nome} - leva-os para {destination}!`)
 	player:SetAttribute("Acao", "Soltar ovos")
 	refreshAwake(spot.zone)
+	AudioService.play(player, "PegarOvos")
 	if inZone then
+		-- Memória: os insetos desta zona guardam rancor a quem lhes roubou ovos.
+		player:SetAttribute(`Rancor{spot.zone.zone.Name}`, os.time() + (Config.Ovos.RancorSegundos or 60))
+		AudioService.play(player, "Alerta")
 		notice(player, `Pegaste ovos de {info.Nome}! Os insetos acordaram - leva-os para a fazenda!`)
 	end
 end
@@ -252,18 +312,35 @@ drop = function(player: Player, reason: string)
 			item.Massless = false
 		end
 	end
-	-- Procura o chão à frente do jogador (ignorando o personagem e a própria postura).
+	-- Procura o chão à frente do jogador. Ignora o personagem, os ovos e tudo o que não tem
+	-- colisão (os insetos), senão os ovos ficavam pousados em cima do inseto, no ar.
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { player.Character :: Instance, egg }
+	params.RespectCanCollide = true
 	local ahead = root.Position + root.CFrame.LookVector * 3
-	local hit = workspace:Raycast(ahead + Vector3.new(0, 4, 0), Vector3.new(0, -60, 0), params)
+	local hit = workspace:Raycast(ahead + Vector3.new(0, 4, 0), Vector3.new(0, -200, 0), params)
 	local ground = if hit then hit.Position else ahead - Vector3.new(0, 3, 0)
 	local _, yaw, _ = root.CFrame:ToOrientation()
-	egg:PivotTo(CFrame.new(ground) * CFrame.Angles(0, yaw, 0))
+	local landing = CFrame.new(ground) * CFrame.Angles(0, yaw, 0)
 	egg.Parent = carry.spot.zone.folder
-	addPrompt(egg, carry.spot)
-	loose[egg] = { spot = carry.spot, expiresAt = os.clock() + Config.Ovos.CaidoVoltaEm }
+	loose[egg] = { spot = carry.spot, expiresAt = os.clock() + Config.Ovos.CaidoVoltaEm, count = carry.count }
+	-- Queda rápida até ao chão (acelera como uma coisa a cair) e só depois dá para apanhar.
+	local start = egg:GetPivot()
+	task.spawn(function()
+		local duration = math.clamp(math.sqrt(math.max(start.Position.Y - ground.Y, 0) / 40), 0.1, 0.6)
+		local t0 = os.clock()
+		while egg.Parent and os.clock() - t0 < duration do
+			local t = (os.clock() - t0) / duration
+			egg:PivotTo(start:Lerp(landing, t * t))
+			task.wait()
+		end
+		if egg.Parent and loose[egg] then
+			egg:PivotTo(landing)
+			addPrompt(egg, carry.spot)
+			AudioService.playAt(ground, "SoltarOvos")
+		end
+	end)
 	refreshAwake(carry.spot.zone)
 	notice(
 		player,
@@ -281,8 +358,8 @@ local function lose(player: Player, carry: Carry)
 	end
 	local spot = carry.spot
 	if carry.inZone then
-		-- Ainda dentro da zona: a postura volta já ao sítio.
-		spawnEgg(spot)
+		-- Ainda dentro da zona: os ovos voltam já à postura.
+		restore(spot, carry.count)
 		if player.Parent then
 			notice(player, "Os ovos voltaram para o ninho!")
 		end
@@ -316,6 +393,7 @@ local function update()
 				carry.model:Destroy()
 				scheduleRespawn(spot)
 				refreshAwake(spot.zone)
+				AudioService.play(player, "Entregar")
 				notice(player, message)
 			elseif not carry.warnedFull then
 				carry.warnedFull = true
@@ -332,8 +410,7 @@ local function update()
 		if now >= info.expiresAt then
 			loose[egg] = nil
 			egg:Destroy()
-			info.spot.respawnAt = nil
-			spawnEgg(info.spot)
+			restore(info.spot, info.count)
 		end
 	end
 	for _, state in zones do
@@ -361,11 +438,34 @@ local function setupZone(tipo: string, info: any)
 	local bases: { CFrame } = {}
 	local sleepRadius = 4
 	if info.Ninho == "Formigueiro" then
-		-- Formigueiro no centro; as posturas são do próprio formigueiro.
-		local mound, spots = Ninhos.Formigueiro(top, count)
-		mound.Parent = folder
-		bases = spots
-		sleepRadius = 10
+		-- Dois formigueiros, um de cada lado do centro; as posturas dividem-se pelos dois
+		-- (uma no topo de cada e as outras junto às entradas). As formigas sobem-nos e levam
+		-- ovos de um para o outro (o ZoneEnemy usa os atributos Formigueiro1/2 da zona).
+		local apart = math.clamp(zone.Size.X * 0.25, 14, 40)
+		local perMound = { math.ceil(count / 2), math.floor(count / 2) }
+		for m, sideSign in { -1, 1 } do
+			local offset = Vector3.new(apart * sideSign, 0, 0)
+			local mound, spots = Ninhos.Formigueiro(top * CFrame.new(offset), math.max(perMound[m], 1))
+			mound.Name = `Formigueiro{m}`
+			mound.Parent = folder
+			zone:SetAttribute(`Formigueiro{m}`, offset)
+			for k, spotCF in spots do
+				if k <= perMound[m] then
+					table.insert(bases, spotCF)
+				end
+			end
+		end
+		sleepRadius = 6
+		-- Fonte de comida (migalhas e açúcar) e trilho de feromonas que liga tudo: as obreiras
+		-- andam por ele (atributo "Comida" na zona, usado pelo ZoneEnemy).
+		local food = Vector3.new(0, 0, math.clamp(zone.Size.Z * 0.3, 12, 40))
+		local foodModel = Ninhos.Comida(top * CFrame.new(food))
+		foodModel.Parent = folder
+		zone:SetAttribute("Comida", food)
+		local m1 = zone:GetAttribute("Formigueiro1") :: Vector3
+		local m2 = zone:GetAttribute("Formigueiro2") :: Vector3
+		local trail = Ninhos.Trilho(top, { m1, m2, food, m1 })
+		trail.Parent = folder
 	else
 		-- Posturas em círculo à volta do centro, cada uma com o seu ninho; os insetos dormem
 		-- no meio, entre elas.
@@ -383,8 +483,10 @@ local function setupZone(tipo: string, info: any)
 	zone:SetAttribute("NinhoRaio", sleepRadius)
 	zone:SetAttribute("Acordado", false) -- os insetos começam a dormir
 	local state: ZoneState = { tipo = tipo, info = info, zone = zone, folder = folder, spots = {} }
+	local total = Ovo.countFull(info.FormaOvo, Config.Ovos.Altura)
 	for i, base in bases do
-		local spot: Spot = { zone = state, index = i, base = base, egg = nil, respawnAt = nil }
+		local spot: Spot =
+			{ zone = state, index = i, base = base, egg = nil, respawnAt = nil, total = total, remaining = 0 }
 		table.insert(state.spots, spot)
 		spawnEgg(spot)
 	end
