@@ -20,6 +20,9 @@ local function idOf(name: string): string?
 	if type(value) ~= "string" or value == "" then
 		return nil
 	end
+	if string.match(value, "^rbxasset://sounds/[%w_%.%-]+$") then
+		return value -- som que vem com o próprio Roblox
+	end
 	local digits = string.match(value, "^rbxassetid://(%d+)$") or string.match(value, "^(%d+)$")
 	return if digits then `rbxassetid://{digits}` else nil
 end

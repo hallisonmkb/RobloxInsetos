@@ -80,9 +80,12 @@ local function lamp(parent: Instance, at: CFrame)
 	bulb.Shape = Enum.PartType.Ball
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 220, 160)
-	light.Range = 22
-	light.Brightness = 1.4
+	light.Range = 32
+	light.Brightness = 1.8
 	light.Parent = bulb
+	-- Só acendem de noite (módulo Clima, etiqueta "LuzNoturna").
+	bulb:AddTag("LuzNoturna")
+	light:AddTag("LuzNoturna")
 end
 
 local function sign(parent: Instance, at: CFrame)
@@ -169,6 +172,27 @@ function Descanso.start()
 	end
 	print(`[Descanso] {#areas} áreas de descanso prontas`)
 
+	-- Ponto de renascimento: a última área de descanso onde o jogador esteve. Ao morrer,
+	-- volta a aparecer lá em vez de no início do mapa.
+	local lastRest: { [Player]: BasePart } = {}
+	local function watch(player: Player)
+		player.CharacterAdded:Connect(function(character)
+			local area = lastRest[player]
+			local root = character:WaitForChild("HumanoidRootPart", 10)
+			if area and area.Parent and root then
+				task.wait(0.25) -- depois do spawn normal (e do modo de teste, se estiver ligado)
+				character:PivotTo(area.CFrame * CFrame.new(0, area.Size.Y / 2 + 4, 0))
+			end
+		end)
+	end
+	Players.PlayerAdded:Connect(watch)
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		lastRest[player] = nil
+	end)
+
 	task.spawn(function()
 		while true do
 			task.wait(0.5)
@@ -176,13 +200,26 @@ function Descanso.start()
 				local character = player.Character
 				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 				local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-				if humanoid and root and humanoid.Health > 0 and humanoid.Health < humanoid.MaxHealth then
+				if humanoid and root and humanoid.Health > 0 then
 					for _, area in areas do
 						if isInside(area, root.Position) then
-							humanoid.Health = math.min(
-								humanoid.MaxHealth,
-								humanoid.Health + Config.Descanso.CuraPorSegundo * 0.5
-							)
+							if lastRest[player] ~= area then
+								lastRest[player] = area
+								player:SetAttribute(
+									"Aviso",
+									"Ponto de renascimento guardado nesta área de descanso."
+								)
+								player:SetAttribute(
+									"AvisoId",
+									((player:GetAttribute("AvisoId") :: number?) or 0) + 1
+								)
+							end
+							if humanoid.Health < humanoid.MaxHealth then
+								humanoid.Health = math.min(
+									humanoid.MaxHealth,
+									humanoid.Health + Config.Descanso.CuraPorSegundo * 0.5
+								)
+							end
 							break
 						end
 					end

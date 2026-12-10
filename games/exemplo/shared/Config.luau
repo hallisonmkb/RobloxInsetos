@@ -15,6 +15,7 @@ Config.DefaultData = {
 	Rebirths = 0,
 	LastLogin = 0,
 	DailyStreak = 0,
+	RainhaDerrotada = false, -- já derrotou a formiga-rainha: pode usar o portal para o nível 2
 	-- Insetos na fazenda do jogador: lista de { Tipo = "Pulgao", Nasceu = os.time() }.
 	Fazenda = {},
 }
@@ -38,6 +39,9 @@ Config.Currency = {
 Config.Enemies = {
 	{
 		Model = "Formiga",
+		Vida = 40,
+		Moedas = 6,
+		XP = 6, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaFormiga",
 		-- Modelo próprio da formiga-de-fogo (games/exemplo/server/Models/Formiga.luau).
 		Build = "Formiga",
@@ -72,6 +76,9 @@ Config.Enemies = {
 		-- Formigas-soldado: a mesma espécie, maiores, mordem mais forte e ficam de guarda aos
 		-- formigueiros (não carregam nada).
 		Model = "FormigaSoldado",
+		Vida = 80,
+		Moedas = 12,
+		XP = 12, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaFormiga",
 		Build = "Formiga",
 		Count = 3,
@@ -101,6 +108,9 @@ Config.Enemies = {
 	},
 	{
 		Model = "Pulgao",
+		Vida = 20,
+		Moedas = 3,
+		XP = 3, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaPulgao",
 		Scale = 0.6, -- pulgão ~2,5 mm -> corpo ~2,2 studs (1 = 3,6 studs sem antenas)
 		Damage = 3, -- pulgão é fraco
@@ -128,6 +138,9 @@ Config.Enemies = {
 	},
 	{
 		Model = "Besouro",
+		Vida = 90,
+		Moedas = 15,
+		XP = 15, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaBesouro",
 		-- Modelo próprio (games/exemplo/server/Models/Besouro.luau): verde metálico e cobre.
 		Build = "Besouro",
@@ -154,6 +167,9 @@ Config.Enemies = {
 	},
 	{
 		Model = "Gafanhoto",
+		Vida = 120,
+		Moedas = 25,
+		XP = 20, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaGafanhoto",
 		-- Modelo próprio (games/exemplo/server/Models/Gafanhoto.luau).
 		Build = "Gafanhoto",
@@ -188,6 +204,9 @@ Config.Enemies = {
 		-- Abelha: modelo "Bee" da Toolbox (asset 17523769436), guardado no ServerStorage com
 		-- o nome "Abelha" e limpo com o LimpezaScripts. O jogo cria as cópias a partir dele.
 		Model = "Abelha",
+		Vida = 60,
+		Moedas = 30,
+		XP = 25, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaAbelha",
 		Template = "Abelha",
 		Count = 5,
@@ -195,8 +214,8 @@ Config.Enemies = {
 		Damage = 14, -- ferrão: o inseto mais perigoso
 		AttackRange = 4,
 		AttackCooldown = 1,
-		ChaseSpeed = 16,
-		WanderSpeed = 7,
+		ChaseSpeed = 21, -- a mais rápida de todos (gafanhoto 18)
+		WanderSpeed = 7.5,
 		EdgeMargin = 3,
 		FacingOffset = 0, -- se voar de lado ou de costas, experimentar 90, 180 ou -90
 		-- Voadora: voa, paira junto às flores e pousa um pouco.
@@ -221,7 +240,91 @@ Config.Enemies = {
 		LoopSound = "rbxassetid://109978104393702", -- zumbido enquanto voa
 	},
 	{
+		-- CHEFE: a formiga-rainha (modelo "Ant Queen V4" da Creator Store, asset 16510864618,
+		-- limpo e guardado no ServerStorage como "FormigaRainha"). Não tem ovos: ataca quem
+		-- entrar na zona dela e é defendida pela escolta (entrada seguinte).
+		Model = "FormigaRainha",
+		Zone = "ZonaRainha",
+		Template = "FormigaRainha",
+		Chefe = true,
+		NomeChefe = "Formiga-rainha",
+		Scale = 0.4, -- o molde tem 50 studs de comprimento: fica com ~20
+		Vida = 600,
+		Renasce = 240, -- volta 4 minutos depois de derrotada
+		Moedas = 600,
+		XP = 500,
+		Damage = 12,
+		AttackRange = 13, -- medido do centro do corpo (ela é enorme)
+		AttackCooldown = 2.4,
+		AvisoAtaque = 0.8, -- segundos empinada e a vermelho antes de morder (dá para esquivar)
+		RugidoTempo = 2.4, -- ao ver alguém: vira-se, ruge e só depois ataca
+		ChaseSpeed = 11,
+		WanderSpeed = 3,
+		EdgeMargin = 12,
+		FacingOffset = 0,
+		TurnSpeed = 90,
+		Acceleration = 10,
+		WanderPause = 3,
+		StepBob = 0.2,
+		StepRate = 0.12,
+		TiltAngle = 2,
+		LegSwing = 18,
+		LegLift = 12,
+		Lunge = 2,
+		AttackSound = "rbxassetid://9125466770",
+		-- Golpe em área: círculo vermelho de aviso e depois o golpe.
+		EspecialIntervalo = 13,
+		EspecialAviso = 1.8,
+		EspecialRaio = 20,
+		EspecialDano = 16,
+		EspecialAlcance = 35,
+		-- Investida: faixa vermelha no chão e "!" por cima dela; depois corre em linha reta e
+		-- fica cansada (parada) uns segundos, que é a melhor altura para lhe bater.
+		InvestidaDano = 18,
+		InvestidaIntervalo = 11,
+		InvestidaAviso = 1.3,
+		InvestidaDistancia = 60,
+		InvestidaVelocidade = 50,
+		InvestidaPausa = 2.5,
+		InvestidaMin = 16,
+		InvestidaMax = 90,
+	},
+	{
+		-- Escolta da rainha: formigas que andam à volta dela, a defendem e atacam quem entrar.
+		Model = "FormigaGuarda",
+		Zone = "ZonaRainha",
+		Build = "Formiga",
+		Count = 3,
+		Escolta = true,
+		Antenar = true,
+		Scale = 1.2,
+		Vida = 60,
+		Renasce = 40,
+		Moedas = 8,
+		XP = 8,
+		Damage = 4,
+		AttackRange = 5,
+		AttackCooldown = 3,
+		AvisoAtaque = 0.5,
+		ChaseSpeed = 13,
+		WanderSpeed = 5,
+		EdgeMargin = 4,
+		FacingOffset = 0,
+		TurnSpeed = 220,
+		Acceleration = 25,
+		WanderPause = 1,
+		StepBob = 0.12,
+		StepRate = 0.28,
+		TiltAngle = 3,
+		LegSwing = 24,
+		LegLift = 18,
+		AttackSound = "rbxassetid://9125466770",
+	},
+	{
 		Model = "Mosquito",
+		Vida = 35,
+		Moedas = 10,
+		XP = 10, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaMosquito",
 		-- Modelo próprio do mosquito-tigre (games/exemplo/server/Models/MosquitoTigre.luau).
 		Build = "MosquitoTigre",
@@ -272,6 +375,22 @@ Config.Sons = {
 	Alerta = "", -- os insetos acordaram ("alert", "insect hiss")
 	Ambiente = "", -- som de fundo em repetição ("forest ambience", "birds")
 	MusicaDescanso = "", -- música calma nas áreas de descanso ("calm music", "relaxing")
+	Chuva = "", -- som da chuva em repetição ("rain loop", "rain ambience")
+	Golpe = "rbxasset://sounds/swordslash.wav", -- (som do próprio Roblox; pode trocar por um ID) pancada que acerta num inseto ("hit", "punch", "slap")
+	GolpeForte = "rbxasset://sounds/swordlunge.wav", -- ataque forte a acertar (som do próprio Roblox; pode trocar por um ID)
+	GolpeFalha = "", -- ataque que não acerta em nada ("swoosh", "whoosh")
+	InsetoMorre = "", -- inseto derrotado ("squish", "bug splat")
+	Portal = "", -- atravessar um portal ("portal", "teleport")
+	PortalAbre = "", -- o portal da arena aparece ("portal open", "magic appear")
+	Lava = "", -- queimar-se na lava ("sizzle", "burn")
+	ChefeRugido = "", -- a rainha vê o jogador e ruge ("monster roar", "creature roar")
+	ChefeInvestida = "", -- a rainha arranca na investida ("charge", "whoosh")
+	Esquiva = "", -- o jogador esquiva ("dodge", "swoosh")
+	ChefeAviso = "", -- a rainha prepara o golpe em área ou a investida ("warning", "charge up")
+	ChefeEspecial = "", -- o golpe em área ("ground slam", "explosion")
+	ChefeMorre = "", -- rainha derrotada ("boss defeat", "victory")
+	MusicaChefe = "", -- música na zona da rainha ("boss music", "battle theme")
+	VolumeChuva = 0.5,
 	Volume = 0.7, -- volume dos sons curtos
 	VolumeAmbiente = 0.3,
 }
@@ -279,6 +398,177 @@ Config.Sons = {
 -- Música por zona (cliente do kit): toca enquanto o jogador estiver numa Part com este prefixo.
 Config.MusicaZonas = {
 	{ Prefixo = "ZonaDescanso", Som = "MusicaDescanso", Volume = 0.4 },
+	-- Atributo: só toca enquanto este atributo do Workspace for verdadeiro (a rainha põe-no
+	-- quando ruge e tira-o quando deixa de ver jogadores ou é derrotada).
+	{ Prefixo = "ZonaRainha", Som = "MusicaChefe", Volume = 0.6, Atributo = "ChefeEmCombate" },
+}
+
+-- Combate (módulo Combate.luau): ataque rápido (clique, F, R2 ou botão) e ataque forte. Cada inseto tem
+-- Vida, Moedas e XP na sua entrada de Config.Enemies. Não se ataca com ovos nas mãos.
+Config.Combate = {
+	Dano = 10, -- dano de cada pancada no nível 1
+	DanoPorNivel = 0.15, -- +15 % de dano por cada nível do jogador
+	Alcance = 6, -- studs até ao corpo do inseto
+	Intervalo = 0.45, -- segundos entre ataques rápidos
+	-- Ataque forte (R, L2 ou o botão roxo): muito dano, mas lento.
+	Forte = {
+		Multiplicador = 3.5, -- dano = ataque rápido x isto
+		Recarga = 4, -- segundos até poder usar outra vez
+		Pausa = 0.9, -- depois dele, fica este tempo sem poder atacar
+		Alcance = 7,
+	},
+}
+
+-- NÍVEL 2: insetos novos, feitos a partir dos do nível 1 (mesmo corpo e movimentos) com outra
+-- cor (Tinta), outro tamanho e mais força. Nas zonas do nível 2 não há ovos: atacam quem entra.
+-- De = Model do inseto de base; o resto substitui os valores dele.
+do
+	local NIVEL2 = {
+		{
+			De = "Pulgao",
+			Model = "PulgaoNegro",
+			Zone = "ZonaPulgaoN2",
+			Tinta = Color3.fromRGB(150, 150, 160),
+			Count = 10,
+			Vida = 70,
+			Dano = 1.6,
+			Vel = 1.15,
+			Moedas = 12,
+			XP = 12,
+		},
+		{
+			De = "Formiga",
+			Model = "FormigaAzul",
+			Zone = "ZonaFormigaN2",
+			Tinta = Color3.fromRGB(255, 110, 20),
+			Count = 7,
+			Vida = 130,
+			Dano = 1.7,
+			Vel = 1.15,
+			Moedas = 22,
+			XP = 22,
+		},
+		{
+			De = "Mosquito",
+			Model = "MosquitoVermelho",
+			Zone = "ZonaMosquitoN2",
+			Tinta = Color3.fromRGB(230, 50, 30),
+			Count = 5,
+			Vida = 110,
+			Dano = 1.7,
+			Vel = 1.1,
+			Moedas = 26,
+			XP = 26,
+		},
+		{
+			De = "Besouro",
+			Model = "BesouroRoxo",
+			Zone = "ZonaBesouroN2",
+			Tinta = Color3.fromRGB(70, 40, 110),
+			Count = 5,
+			Vida = 280,
+			Dano = 1.8,
+			Vel = 1.1,
+			Moedas = 40,
+			XP = 40,
+			Escala = 1.3,
+		},
+		{
+			De = "Gafanhoto",
+			Model = "GafanhotoDourado",
+			Zone = "ZonaGafanhotoN2",
+			Tinta = Color3.fromRGB(200, 70, 20),
+			Count = 4,
+			Vida = 340,
+			Dano = 1.8,
+			Vel = 1.1,
+			Moedas = 55,
+			XP = 55,
+		},
+		{
+			De = "Abelha",
+			Model = "VespaVermelha",
+			Zone = "ZonaAbelhaN2",
+			Tinta = Color3.fromRGB(255, 60, 30),
+			Count = 6,
+			Vida = 200,
+			Dano = 1.8,
+			Vel = 1.1,
+			Moedas = 45,
+			XP = 45,
+		},
+	}
+	for _, novo in NIVEL2 do
+		for _, base in Config.Enemies do
+			if (base :: any).Model == novo.De then
+				local entry: any = table.clone(base :: any)
+				entry.Model = novo.Model
+				entry.Zone = novo.Zone
+				entry.Tinta = novo.Tinta
+				entry.Count = novo.Count
+				entry.Vida = novo.Vida
+				entry.Moedas = novo.Moedas
+				entry.XP = novo.XP
+				entry.Damage = math.floor((entry.Damage or 5) * novo.Dano + 0.5)
+				entry.ChaseSpeed = (entry.ChaseSpeed or 10) * novo.Vel
+				if novo.Escala then
+					entry.Scale = (entry.Scale or 1) * novo.Escala
+				end
+				-- Sem ovos nem ninho neste nível.
+				entry.CarregaOvos = nil
+				entry.Rancor = nil
+				table.insert(Config.Enemies :: any, entry)
+				break
+			end
+		end
+	end
+end
+
+-- Portais (módulo Portais.luau). Ao derrotar a rainha abre-se um portal na arena que leva ao
+-- início (ZonaPrincipal); no início há um portal fixo para o NÍVEL 2, que só deixa passar
+-- quem já derrotou a rainha. O nível 2 é um lugar igual ao nível 1 (as mesmas zonas, criadas
+-- pelo tools/Nivel2.luau) mas com outros insetos (bloco no fim de Config.Enemies).
+Config.Portais = {
+	ZonaChefe = "ZonaRainha",
+	ZonaInicio = "ZonaPrincipal",
+	ZonaNivel2 = "ZonaPrincipalN2",
+	NomeLava = "LavaN2", -- Parts com este nome queimam quem lhes tocar
+	DuracaoPortalChefe = 180, -- segundos que o portal da arena fica aberto
+	Raio = 5, -- distância ao centro do portal para ser transportado
+	Espera = 4, -- segundos sem poder usar outro portal depois de chegar
+	LavaDano = 15, -- dano de cada "queimadela"
+	LavaIntervalo = 0.5, -- segundos entre queimadelas
+}
+-- Esquiva (Q, botão do ecrã ou B no comando): um salto rápido para o lado para onde se anda
+-- (ou para trás, se estiver parado), com um instante em que nenhum ataque acerta.
+Config.Esquiva = {
+	Recarga = 1.2, -- segundos entre esquivas
+	Invulneravel = 0.45, -- segundos sem levar dano
+	Velocidade = 55, -- studs por segundo durante o impulso
+	Duracao = 0.22, -- segundos de impulso (cerca de 12 studs)
+	Custo = 18, -- energia gasta
+}
+
+-- Corrida com energia (Shift, botão ou L3). Os insetos mais rápidos correm a 18-21.
+Config.Corrida = {
+	VelocidadeNormal = 16,
+	Velocidade = 25, -- a correr
+	Energia = 100,
+	GastoPorSegundo = 22, -- cerca de 4,5 s de corrida seguida
+	RecuperaPorSegundo = 14,
+	MinimoParaCorrer = 15, -- depois de esgotar, só volta a correr com esta energia
+}
+
+-- Clima (módulo Clima.luau): dia e noite, luzes à noite e chuva de vez em quando.
+Config.Clima = {
+	DuracaoDia = 720, -- segundos que dura um dia inteiro (24 h do jogo) se a noite não for acelerada
+	NoiteMaisRapida = 2, -- a noite passa 2x mais depressa que o dia (fica menos tempo escuro)
+	HoraInicial = 9, -- hora do jogo quando o servidor arranca
+	Anoitece = 18.2, -- a partir desta hora acendem-se as luzes
+	Amanhece = 6,
+	ChuvaChance = 0.5, -- probabilidade de chover em cada "tentativa"
+	IntervaloChuva = { 180, 420 }, -- segundos entre tentativas de chuva (mín, máx)
+	DuracaoChuva = { 60, 150 }, -- quanto dura cada chuvada (mín, máx)
 }
 
 -- Perseguição: quando alguém leva ovos, só os insetos mais perto dele o atacam.
@@ -427,7 +717,7 @@ Config.Descanso = {
 
 -- TEMPORÁRIO, só para testes (módulo Teste.luau). Apagar este bloco antes de publicar.
 Config.Teste = {
-	NascerEm = "ZonaDescanso6", -- nascer na área de descanso ao lado da zona da abelha
+	NascerEm = "ZonaDescanso7", -- nascer na área de descanso entre a abelha e a rainha
 }
 
 return Config

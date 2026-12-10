@@ -13,6 +13,10 @@
 -- - Tudo fica num Model "MuroDaArea". Correr outra vez substitui o muro antigo.
 -- IMPORTANTE: se o modelo veio da Toolbox, correr antes o tools/LimpezaScripts.luau.
 
+-- Que zonas cercar e como se chama o muro. Nível 1: PASTA = "Zonas", NOME = "MuroDaArea".
+-- Nível 2: PASTA = "ZonasNivel2", NOME = "MuroNivel2" (correr o script uma vez para cada).
+local PASTA = "Zonas" -- pasta do Workspace com as zonas a cercar
+local NOME = "MuroDaArea" -- nome do Model do muro (o antigo com este nome é substituído)
 local MODELO = "StudWall" -- nome do bloco de muro a copiar (nil = muro de tijolo)
 local MARGEM = 4 -- distância (studs) entre as zonas e o muro
 local BARREIRA = 60 -- altura da barreira invisível por cima do muro
@@ -31,7 +35,11 @@ local minX, maxX, minZ, maxZ = math.huge, -math.huge, math.huge, -math.huge
 local groundY: number? = nil
 local found = 0
 local areas: { BasePart } = {}
-for _, item in workspace:GetDescendants() do
+local zonesFolder = workspace:FindFirstChild(PASTA)
+if not zonesFolder then
+	error(`[Muro] não encontrei a pasta Workspace.{PASTA}`)
+end
+for _, item in zonesFolder:GetDescendants() do
 	if item:IsA("BasePart") and (string.sub(item.Name, 1, 4) == "Zona" or item:IsA("SpawnLocation")) then
 		found += 1
 		table.insert(areas, item)
@@ -88,12 +96,12 @@ local okRec, rec = pcall(function()
 	return CHS:TryBeginRecording("Muro da área")
 end)
 
-local old = workspace:FindFirstChild("MuroDaArea")
+local old = workspace:FindFirstChild(NOME)
 if old then
 	old:Destroy()
 end
 local model = Instance.new("Model")
-model.Name = "MuroDaArea"
+model.Name = NOME
 
 local template: Model? = nil
 if MODELO then

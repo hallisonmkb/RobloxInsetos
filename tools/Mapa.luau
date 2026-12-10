@@ -8,7 +8,7 @@
 --
 -- Disposição (da esquerda para a direita, ao longo do eixo X, no centro da Baseplate):
 --   Fazenda | Principal (spawn) | Descanso1 | Pulgão | Descanso2 | Formiga | Descanso3 |
---   Mosquito | Descanso4 | Besouro | Descanso5 | Gafanhoto | Descanso6 | Abelha
+--   Mosquito | Descanso4 | Besouro | Descanso5 | Gafanhoto | Descanso6 | Abelha | Descanso7 | Rainha (chefe)
 -- Do mais fácil (perto do spawn) para o mais difícil (mais longe).
 
 -- Nome, largura (X), profundidade (Z), cor e material de cada zona, pela ordem.
@@ -27,6 +27,8 @@ local ZONAS = {
 	{ "ZonaGafanhoto", 160, 160, Color3.fromRGB(140, 170, 65), Enum.Material.Grass },
 	{ "ZonaDescanso6", 30, 40, Color3.fromRGB(150, 195, 105), Enum.Material.LeafyGrass },
 	{ "ZonaAbelha", 160, 160, Color3.fromRGB(120, 175, 75), Enum.Material.LeafyGrass },
+	{ "ZonaDescanso7", 30, 40, Color3.fromRGB(150, 195, 105), Enum.Material.LeafyGrass },
+	{ "ZonaRainha", 220, 220, Color3.fromRGB(95, 70, 50), Enum.Material.Ground }, -- arena do chefe
 }
 local ESPESSURA = 1 -- altura das Parts das zonas (ficam pousadas na Baseplate)
 

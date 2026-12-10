@@ -4,11 +4,17 @@
 -- o modelo é ancorado e movido pelo servidor.
 -- Inimigos com "FlyHeight" voam: pairam acima da zona, balançam e descem até o jogador para atacar.
 
+local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Game"):WaitForChild("Config"))
+local ServerScriptService = game:GetService("ServerScriptService")
+local Services = ServerScriptService:WaitForChild("Server"):WaitForChild("Services")
+local CurrencyService = require(Services:WaitForChild("CurrencyService")) :: any
+local ProgressionService = require(Services:WaitForChild("ProgressionService")) :: any
+local AudioService = require(Services:WaitForChild("AudioService")) :: any
 
 local ZoneEnemy = {}
 
@@ -64,6 +70,34 @@ type EnemyConfig = {
 	Antenar: boolean?, -- ao cruzar outra do mesmo tipo, param e tocam as antenas
 	Rancor: boolean?, -- ataca de mais longe quem roubou ovos na zona há pouco
 	RancorAggro: number?, -- distância de ataque a quem tem rancor (studs)
+	-- Combate:
+	Vida: number?, -- pontos de vida (30 por omissão)
+	Renasce: number?, -- segundos até voltar depois de derrotado
+	Moedas: number?, -- moedas para quem o derrotar
+	XP: number?,
+	Recuo: number?, -- studs que recua a cada pancada
+	-- Chefe:
+	Chefe: boolean?, -- barra de vida grande, sem recuo, golpe em área
+	NomeChefe: string?,
+	Escolta: boolean?, -- anda à volta do chefe da zona para o defender
+	EspecialIntervalo: number?, -- segundos entre golpes em área
+	EspecialAviso: number?, -- segundos de aviso (círculo vermelho) antes do golpe
+	EspecialRaio: number?,
+	EspecialDano: number?,
+	EspecialAlcance: number?, -- só usa o golpe se o alvo estiver a menos disto
+	AvisoAtaque: number?, -- segundos a preparar cada mordida (contorno vermelho); 0,35 por omissão
+	RugidoTempo: number?, -- chefe: segundos do rugido de entrada
+	Tonto: number?, -- segundos tonto depois de um ataque forte (2 por omissão; chefe 1)
+	Tinta: Color3?, -- mistura esta cor em todas as peças (variantes do nível 2)
+	Tochas: number?, -- chefe: tochas à volta da arena (acendem à noite)
+	InvestidaDano: number?, -- chefe: dano do encontrão (sem isto, não faz investidas)
+	InvestidaDistancia: number?,
+	InvestidaVelocidade: number?,
+	InvestidaAviso: number?, -- segundos de aviso (faixa vermelha e "!")
+	InvestidaPausa: number?, -- segundos parado depois da investida
+	InvestidaIntervalo: number?,
+	InvestidaMin: number?, -- só investe se o alvo estiver entre estas distâncias
+	InvestidaMax: number?,
 	Lunge: number?, -- studs que o corpo avança ao atacar
 	LungePitch: number?, -- graus que a cabeça baixa ao atacar
 	LegParts: { string }?, -- nomes das peças do 1º segmento de cada pata (quando não seguem o padrão)
@@ -513,6 +547,76 @@ end
 local zoneMembers: { [BasePart]: { [Model]: Vector3 } } = {}
 local zoneAlarms: { [BasePart]: { pos: Vector3, untilT: number } } = {}
 
+-- Dano a um jogador, respeitando a esquiva: enquanto o atributo "InvulAte" (posto pelo
+-- módulo Combate ao esquivar) for maior que o relógio do servidor, o golpe falha.
+local function hurt(victim: Humanoid, damage: number): boolean
+	local player = Players:GetPlayerFromCharacter(victim.Parent)
+	local invulnerableUntil = player and player:GetAttribute("InvulAte")
+	if type(invulnerableUntil) == "number" and invulnerableUntil > os.clock() then
+		return false
+	end
+	victim:TakeDamage(damage)
+	return true
+end
+
+-- Combate: todos os insetos vivos que podem levar pancada, com a posição atual e o raio do
+-- corpo. O módulo Combate chama ZoneEnemy.attack quando um jogador ataca.
+type Combatant = {
+	name: string,
+	position: Vector3,
+	radius: number,
+	alive: boolean,
+	hit: (Player, number, Vector3) -> boolean, -- devolve true se morreu
+}
+local combatants: { [Model]: Combatant } = {}
+
+-- O jogador ataca o que estiver à frente dele, até "range" studs do corpo do inseto.
+-- Devolve (acertou, nome do inseto, morreu).
+-- Outros módulos (ex.: Portais) pedem para ser avisados quando um chefe é derrotado.
+local bossCallbacks: { (killer: Player, zone: BasePart, position: Vector3) -> () } = {}
+function ZoneEnemy.onBossDefeated(callback: (killer: Player, zone: BasePart, position: Vector3) -> ())
+	table.insert(bossCallbacks, callback)
+end
+
+function ZoneEnemy.attack(
+	player: Player,
+	damage: number,
+	range: number,
+	strong: boolean?
+): (boolean, string?, boolean)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return false, nil, false
+	end
+	local origin, look = root.Position, root.CFrame.LookVector
+	local best: Combatant? = nil
+	local bestDist = math.huge
+	for _, target in combatants do
+		if target.alive then
+			local offset = target.position - origin
+			local flat = Vector3.new(offset.X, 0, offset.Z)
+			local dist = flat.Magnitude - target.radius
+			-- À frente do jogador (ou mesmo encostado) e dentro do alcance; a altura conta
+			-- pouco, para se conseguir acertar nos voadores quando descem para atacar.
+			local facing = flat.Magnitude < 0.5 or flat.Unit:Dot(look) > 0.15 or dist < 1.5
+			if
+				dist <= range
+				and math.abs(offset.Y) <= range + target.radius + 3
+				and facing
+				and dist < bestDist
+			then
+				best, bestDist = target, dist
+			end
+		end
+	end
+	if not best then
+		return false, nil, false
+	end
+	local killed = best.hit(player, damage, origin, strong == true)
+	return true, best.name, killed
+end
+
 local function stopHunting(target: Humanoid?, me: any)
 	local list = target and hunters[target]
 	if list then
@@ -834,11 +938,362 @@ local function run(cfg: EnemyConfig, name: string)
 			.. `, tamanho {math.floor(math.max(finalSize.X, finalSize.Z) * 10 + 0.5) / 10} studs`
 	)
 
+	if cfg.Tinta then
+		for _, item in model:GetDescendants() do
+			if item:IsA("BasePart") then
+				item.Color = item.Color:Lerp(cfg.Tinta, 0.7)
+			elseif item:IsA("SpecialMesh") and item.TextureId ~= "" then
+				item.VertexColor = Vector3.new(cfg.Tinta.R, cfg.Tinta.G, cfg.Tinta.B) * 1.6
+			end
+		end
+	end
+
+	-- ===== Combate: vida, pancada, morte e renascer =====
+	local isBoss = cfg.Chefe == true
+	if isBoss then
+		-- Iluminação: uma luz quente na própria rainha (sempre acesa, para se ver bem mesmo
+		-- de noite ou com chuva) e tochas à volta da arena, que acendem ao anoitecer.
+		local glow = Instance.new("PointLight")
+		glow.Name = "LuzChefe"
+		glow.Color = Color3.fromRGB(255, 190, 120)
+		glow.Brightness = 2.5
+		glow.Range = 45
+		glow.Shadows = false
+		glow.Parent = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+		local torches = cfg.Tochas or 10
+		local folder = Instance.new("Folder")
+		folder.Name = "TochasChefe"
+		folder.Parent = zone
+		local rx, rz = zone.Size.X / 2 - 8, zone.Size.Z / 2 - 8
+		for i = 1, torches do
+			local angle = (i - 0.5) / torches * math.pi * 2
+			-- Na borda do retângulo da arena.
+			local cx, cz = math.cos(angle), math.sin(angle)
+			local k = math.min(rx / math.max(math.abs(cx), 1e-3), rz / math.max(math.abs(cz), 1e-3))
+			local base = zonePoint(zone, cx * k, cz * k, nil, 0)
+			local pole = Instance.new("Part")
+			pole.Name = "Tocha"
+			pole.Anchored = true
+			pole.Size = Vector3.new(1, 11, 1)
+			pole.Material = Enum.Material.Wood
+			pole.Color = Color3.fromRGB(90, 60, 40)
+			pole.CFrame = CFrame.new(base + Vector3.new(0, 5.5, 0))
+			pole.Parent = folder
+			local flame = Instance.new("Part")
+			flame.Name = "Chama"
+			flame.Anchored = true
+			flame.CanCollide = false
+			flame.Shape = Enum.PartType.Ball
+			flame.Size = Vector3.new(2.4, 2.4, 2.4)
+			flame.Material = Enum.Material.Neon
+			flame.Color = Color3.fromRGB(255, 170, 70)
+			flame.CFrame = CFrame.new(base + Vector3.new(0, 12, 0))
+			flame.Parent = folder
+			local light = Instance.new("PointLight")
+			light.Color = Color3.fromRGB(255, 170, 90)
+			light.Brightness = 3
+			light.Range = 55
+			light.Parent = flame
+			CollectionService:AddTag(flame, "LuzNoturna")
+			CollectionService:AddTag(light, "LuzNoturna")
+		end
+	end
+	local maxHp = cfg.Vida or 30
+	local hp = maxHp
+	local dead = false
+	local respawnAt = 0
+	local provoked: Humanoid? = nil -- quem lhe bateu: persegue-o mesmo que estivesse a dormir
+	local provokedUntil = 0
+	local _, bodySize = model:GetBoundingBox()
+	local adornee = model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+
+	-- Barra de vida por cima do inseto (o chefe tem uma maior, com o nome, sempre visível).
+	local barFill: Frame? = nil
+	local barGui: BillboardGui? = nil
+	local function updateBar()
+		if not barGui and adornee then
+			local gui = Instance.new("BillboardGui")
+			gui.Name = "BarraVida"
+			gui.Size = if isBoss then UDim2.fromOffset(320, 46) else UDim2.fromOffset(110, 12)
+			gui.StudsOffsetWorldSpace = Vector3.new(0, bodySize.Y / 2 + (if isBoss then 5 else 1.5), 0)
+			gui.MaxDistance = if isBoss then 400 else 90
+			gui.AlwaysOnTop = isBoss
+			gui.Parent = adornee
+			local back = Instance.new("Frame")
+			back.Size = if isBoss then UDim2.new(1, 0, 0, 18) else UDim2.fromScale(1, 1)
+			back.Position = if isBoss then UDim2.new(0, 0, 1, -18) else UDim2.fromScale(0, 0)
+			back.BackgroundColor3 = Color3.fromRGB(40, 20, 20)
+			back.BorderSizePixel = 0
+			back.Parent = gui
+			local fill = Instance.new("Frame")
+			fill.Size = UDim2.fromScale(1, 1)
+			fill.BackgroundColor3 = if isBoss
+				then Color3.fromRGB(210, 40, 60)
+				else Color3.fromRGB(90, 200, 80)
+			fill.BorderSizePixel = 0
+			fill.Parent = back
+			if isBoss then
+				local title = Instance.new("TextLabel")
+				title.Size = UDim2.new(1, 0, 0, 26)
+				title.BackgroundTransparency = 1
+				title.Text = cfg.NomeChefe or cfg.Model
+				title.TextColor3 = Color3.fromRGB(255, 220, 120)
+				title.TextStrokeTransparency = 0.3
+				title.TextScaled = true
+				title.Font = Enum.Font.GothamBlack
+				title.Parent = gui
+			end
+			barGui, barFill = gui, fill
+		end
+		if barFill and barGui then
+			barFill.Size = UDim2.fromScale(math.clamp(hp / maxHp, 0, 1), 1)
+			barGui.Enabled = isBoss or hp < maxHp
+		end
+	end
+	if isBoss then
+		updateBar()
+	end
+
+	local flash = Instance.new("Highlight")
+	flash.Name = "Pancada"
+	flash.FillColor = Color3.new(1, 1, 1)
+	flash.FillTransparency = 0.3
+	flash.OutlineTransparency = 1
+	flash.Enabled = false
+	flash.Parent = model
+
+	-- Aviso de ataque: contorno vermelho enquanto se prepara para morder.
+	local warning = Instance.new("Highlight")
+	warning.Name = "AvisoAtaque"
+	warning.FillColor = Color3.fromRGB(255, 40, 40)
+	warning.FillTransparency = 0.7
+	warning.OutlineColor = Color3.fromRGB(255, 40, 40)
+	warning.Enabled = false
+	warning.Parent = model
+	local windupTime = cfg.AvisoAtaque or 0.35
+	local windupUntil = 0
+	local stunnedUntil = 0 -- tonto (ataque forte do jogador) até este instante
+
+	-- Entrada do chefe: quando vê alguém pela primeira vez, pára, vira-se para essa pessoa,
+	-- empina-se e ruge; a música de combate começa aí (atributo ChefeEmCombate no Workspace).
+	local engaged = false
+	local introUntil = 0
+	local lastSeen = 0
+	local roarTime = cfg.RugidoTempo or 2.4
+
+	-- Investida (chefe): aviso com faixa vermelha no chão e "!", corrida em linha reta e
+	-- uma pausa cansada no fim, que é a melhor altura para lhe bater.
+	local chargeState: string? = nil -- nil | "aviso" | "corre" | "pausa"
+	local chargeUntil = 0
+	local chargeDirX, chargeDirZ = 0, 0
+	local chargeMove = 0
+	local chargeStrip: BasePart? = nil
+	local chargeHit: { [Humanoid]: boolean } = {}
+	local nextCharge = os.clock() + (cfg.InvestidaIntervalo or 10)
+	local exclaim: BillboardGui? = nil
+	local function setExclaim(on: boolean)
+		if not exclaim and on and adornee then
+			local gui = Instance.new("BillboardGui")
+			gui.Name = "Exclamacao"
+			gui.Size = UDim2.fromOffset(90, 110)
+			gui.StudsOffsetWorldSpace = Vector3.new(0, bodySize.Y / 2 + 10, 0)
+			gui.AlwaysOnTop = true
+			gui.MaxDistance = 400
+			gui.Parent = adornee
+			local label = Instance.new("TextLabel")
+			label.Size = UDim2.fromScale(1, 1)
+			label.BackgroundTransparency = 1
+			label.Text = "!"
+			label.TextColor3 = Color3.fromRGB(255, 50, 50)
+			label.TextStrokeTransparency = 0
+			label.TextScaled = true
+			label.Font = Enum.Font.GothamBlack
+			label.Parent = gui
+			exclaim = gui
+		end
+		if exclaim then
+			exclaim.Enabled = on
+		end
+	end
+
+	local combatant: Combatant = {
+		name = cfg.NomeChefe or cfg.Model,
+		position = model:GetPivot().Position,
+		radius = math.max(bodySize.X, bodySize.Z) / 2,
+		alive = true,
+		hit = function()
+			return false
+		end,
+	}
+	combatants[model] = combatant
+
+	local function tell(player: Player, text: string)
+		player:SetAttribute("Aviso", text)
+		player:SetAttribute("AvisoId", ((player:GetAttribute("AvisoId") :: number?) or 0) + 1)
+	end
+
+	local function die(killer: Player)
+		dead = true
+		combatant.alive = false
+		respawnAt = os.clock() + (cfg.Renasce or 30)
+		stopHunting(lastTarget, model)
+		lastTarget = nil
+		provoked = nil
+		windupUntil = 0
+		warning.Enabled = false
+		chargeState = nil
+		setExclaim(false)
+		if isBoss then
+			engaged = false
+			workspace:SetAttribute("ChefeEmCombate", false)
+		end
+		if chargeStrip then
+			chargeStrip:Destroy()
+			chargeStrip = nil
+		end
+		local members = zoneMembers[zone]
+		if members then
+			members[model] = nil
+		end
+		if isBoss then
+			zone:SetAttribute("ChefePos", nil)
+		end
+		if loopSound then
+			loopSound:Pause()
+		end
+		AudioService.playAt(combatant.position, if isBoss then "ChefeMorre" else "InsetoMorre")
+		if isBoss then
+			for _, callback in bossCallbacks do
+				task.spawn(function()
+					local ok, err = pcall(callback, killer, zone, combatant.position)
+					if not ok then
+						warn("[ZoneEnemy] erro num aviso de chefe derrotado:", err)
+					end
+				end)
+			end
+		end
+		model.Parent = nil -- sai do mapa até renascer
+		-- Recompensa para quem deu a última pancada.
+		local coins, xp = cfg.Moedas or 5, cfg.XP or 5
+		CurrencyService.add(killer, coins, true)
+		local levels = ProgressionService.addXP(killer, xp)
+		local message = if isBoss
+			then `Derrotaste a {combatant.name}! +{coins} moedas, +{xp} XP`
+			else `+{coins} moedas, +{xp} XP`
+		if levels > 0 then
+			message ..= ` - nível {ProgressionService.getLevel(killer)}!`
+		end
+		tell(killer, message)
+	end
+
+	local function revive()
+		hp = maxHp
+		dead = false
+		combatant.alive = true
+		x, z = homeXZ()
+		currentSpeed = 0
+		model.Parent = workspace
+		updateBar()
+	end
+
+	-- Tonto: depois de um ataque forte fica parado, sem atacar, com estrelas a rodar por cima.
+	local stars: BillboardGui? = nil
+	local function setStars(on: boolean)
+		if not stars and on and adornee then
+			local gui = Instance.new("BillboardGui")
+			gui.Name = "Tonto"
+			gui.Size = UDim2.fromOffset(110, 36)
+			gui.StudsOffsetWorldSpace = Vector3.new(0, bodySize.Y / 2 + 2.5, 0)
+			gui.AlwaysOnTop = true
+			gui.MaxDistance = 150
+			gui.Parent = adornee
+			local label = Instance.new("TextLabel")
+			label.Size = UDim2.fromScale(1, 1)
+			label.BackgroundTransparency = 1
+			label.Text = "★ ✦ ★"
+			label.TextColor3 = Color3.fromRGB(255, 230, 90)
+			label.TextStrokeTransparency = 0.2
+			label.TextScaled = true
+			label.Font = Enum.Font.GothamBlack
+			label.Parent = gui
+			stars = gui
+		end
+		if stars then
+			stars.Enabled = on
+		end
+	end
+
+	combatant.hit = function(attacker: Player, damage: number, from: Vector3, strong: boolean?): boolean
+		if dead then
+			return false
+		end
+		if strong then
+			-- Ataque forte: interrompe o que estava a fazer e deixa-o tonto.
+			local stun: number = cfg.Tonto or (if isBoss then 1 else 2)
+			stunnedUntil = os.clock() + stun
+			windupUntil = 0
+			warning.Enabled = false
+			setStars(true)
+			task.delay(stun, function()
+				if os.clock() >= stunnedUntil - 0.05 then
+					setStars(false)
+				end
+			end)
+		end
+		hp -= damage
+		updateBar()
+		flash.Enabled = true
+		task.delay(0.12, function()
+			flash.Enabled = false
+		end)
+		AudioService.playAt(combatant.position, if strong then "GolpeForte" else "Golpe", 1)
+		-- Fica furioso com quem lhe bateu.
+		local attackerCharacter = attacker.Character
+		provoked = attackerCharacter and attackerCharacter:FindFirstChildOfClass("Humanoid")
+		provokedUntil = os.clock() + 12
+		-- Recuo: empurrado para longe de quem bateu (muito mais no ataque forte). O chefe é
+		-- pesado: só o ataque forte o faz recuar um pouco.
+		if not isBoss or strong then
+			local away = combatant.position - from
+			local flat = Vector3.new(away.X, 0, away.Z)
+			if flat.Magnitude > 0.1 then
+				local distance = (cfg.Recuo or 3) * (if strong then 3 else 1) * (if isBoss then 0.3 else 1)
+				local push = zone.CFrame:VectorToObjectSpace(flat.Unit) * distance
+				x += push.X
+				z += push.Z
+			end
+		end
+		if hp <= 0 then
+			die(attacker)
+			return true
+		end
+		return false
+	end
+
+	-- Chefe: ataque especial em área (aviso vermelho no chão e depois o golpe).
+	local nextSpecial = os.clock() + (cfg.EspecialIntervalo or 9)
+	local specialUntil = 0
+	local specialDisc: BasePart? = nil
+	local specialCenter = Vector3.zero
+	local bossPosAt = 0
+
 	RunService.Heartbeat:Connect(function(dt)
+		local now = os.clock()
+		if dead then
+			if specialDisc then
+				specialDisc:Destroy()
+				specialDisc = nil
+			end
+			if now >= respawnAt and zone.Parent then
+				nextSpecial = now + (cfg.EspecialIntervalo or 9)
+				nextCharge = now + (cfg.InvestidaIntervalo or 10)
+				revive()
+			end
+			return
+		end
 		if not model.Parent or not zone.Parent then
 			return
 		end
-		local now = os.clock()
 		local position = zonePoint(zone, x, z, nil, height)
 		local humanoid: Humanoid?, root: BasePart? = nil, nil
 		local asleep = false -- a ir para o lugar de dormir (ou já lá)
@@ -894,6 +1349,176 @@ local function run(cfg: EnemyConfig, name: string)
 				end
 			end
 		end
+		-- Quem lhe bateu há pouco passa a ser o alvo, mesmo que estivesse a dormir ou a passear.
+		if provoked then
+			local attackerRoot = provoked.Parent and provoked.Parent:FindFirstChild("HumanoidRootPart")
+			if
+				now < provokedUntil
+				and provoked.Health > 0
+				and attackerRoot
+				and attackerRoot:IsA("BasePart")
+				and not isSafe(attackerRoot.Position)
+				and (attackerRoot.Position - zone.Position).Magnitude <= leash
+			then
+				humanoid, root = provoked, attackerRoot
+				hunting = true
+				asleep = false
+			else
+				provoked = nil
+			end
+		end
+
+		-- Chefe: de tempos a tempos pára, mostra um círculo vermelho no chão e, passado um
+		-- instante, quem ainda lá estiver dentro leva o golpe.
+		if isBoss then
+			-- Entrada: rugido ao ver alguém; sai de combate se ficar 6 s sem ver ninguém.
+			if humanoid then
+				lastSeen = now
+				if not engaged then
+					engaged = true
+					introUntil = now + roarTime
+					nextSpecial = math.max(nextSpecial, introUntil + 8)
+					nextCharge = introUntil + 0.5 -- abre o combate com uma investida
+					AudioService.playAt(position, "ChefeRugido", 1)
+					workspace:SetAttribute("ChefeEmCombate", true)
+				end
+			elseif engaged and now - lastSeen > 6 then
+				engaged = false
+				workspace:SetAttribute("ChefeEmCombate", false)
+			end
+			if specialDisc and now >= specialUntil then
+				local radius = cfg.EspecialRaio or 16
+				for _, player in Players:GetPlayers() do
+					local character = player.Character
+					local victim = character and character:FindFirstChildOfClass("Humanoid")
+					local victimRoot = character and character:FindFirstChild("HumanoidRootPart")
+					if victim and victimRoot and victimRoot:IsA("BasePart") and victim.Health > 0 then
+						local offset = victimRoot.Position - specialCenter
+						if
+							Vector3.new(offset.X, 0, offset.Z).Magnitude <= radius
+							and not isSafe(victimRoot.Position)
+						then
+							hurt(victim, cfg.EspecialDano or 25)
+						end
+					end
+				end
+				AudioService.playAt(specialCenter, "ChefeEspecial")
+				specialDisc:Destroy()
+				specialDisc = nil
+			elseif not specialDisc and not chargeState and humanoid and root and now >= nextSpecial then
+				if (root.Position - position).Magnitude <= (cfg.EspecialAlcance or 28) then
+					nextSpecial = now + (cfg.EspecialIntervalo or 9)
+					specialUntil = now + (cfg.EspecialAviso or 1.3)
+					local radius = cfg.EspecialRaio or 16
+					specialCenter = zonePoint(zone, x, z, nil, 0.15)
+					local disc = Instance.new("Part")
+					disc.Name = "AvisoChefe"
+					disc.Shape = Enum.PartType.Cylinder
+					disc.Anchored = true
+					disc.CanCollide = false
+					disc.CanQuery = false
+					disc.CanTouch = false
+					disc.Material = Enum.Material.Neon
+					disc.Color = Color3.fromRGB(255, 40, 40)
+					disc.Transparency = 0.55
+					disc.Size = Vector3.new(0.2, radius * 2, radius * 2)
+					disc.CFrame = CFrame.new(specialCenter) * CFrame.Angles(0, 0, math.pi / 2)
+					disc.Parent = workspace
+					specialDisc = disc
+					AudioService.playAt(specialCenter, "ChefeAviso")
+				end
+			end
+			-- Investida: aviso -> corrida em linha reta -> pausa cansada.
+			chargeMove = 0
+			local chargeDistance = cfg.InvestidaDistancia or 55
+			local chargeSpeed = cfg.InvestidaVelocidade or 55
+			if chargeState == "aviso" then
+				if now >= chargeUntil then
+					chargeState = "corre"
+					chargeUntil = now + chargeDistance / chargeSpeed
+					yaw = math.atan2(chargeDirZ, chargeDirX)
+					table.clear(chargeHit)
+					setExclaim(false)
+					if chargeStrip then
+						chargeStrip:Destroy()
+						chargeStrip = nil
+					end
+					AudioService.playAt(position, "ChefeInvestida")
+				end
+			elseif chargeState == "corre" then
+				chargeMove = chargeSpeed * dt
+				-- Quem estiver no caminho leva o encontrão (uma vez por investida).
+				for _, player in Players:GetPlayers() do
+					local character = player.Character
+					local victim = character and character:FindFirstChildOfClass("Humanoid")
+					local victimRoot = character and character:FindFirstChild("HumanoidRootPart")
+					if
+						victim
+						and victimRoot
+						and victimRoot:IsA("BasePart")
+						and victim.Health > 0
+						and not chargeHit[victim]
+					then
+						local offset = victimRoot.Position - position
+						if Vector3.new(offset.X, 0, offset.Z).Magnitude <= combatant.radius * 0.6 + 3 then
+							chargeHit[victim] = true
+							hurt(victim, cfg.InvestidaDano or 22)
+						end
+					end
+				end
+				if now >= chargeUntil then
+					chargeState = "pausa"
+					chargeUntil = now + (cfg.InvestidaPausa or 1.8)
+				end
+			elseif chargeState == "pausa" then
+				if now >= chargeUntil then
+					chargeState = nil
+					nextCharge = now + (cfg.InvestidaIntervalo or 10)
+				end
+			elseif
+				cfg.InvestidaDano
+				and not specialDisc
+				and windupUntil == 0
+				and humanoid
+				and root
+				and now >= nextCharge
+			then
+				local targetLocal = toLocal(zone, root.Position)
+				local dx, dz = targetLocal.X - x, targetLocal.Z - z
+				local dist = math.sqrt(dx * dx + dz * dz)
+				if dist >= (cfg.InvestidaMin or 18) and dist <= (cfg.InvestidaMax or 90) then
+					chargeState = "aviso"
+					chargeUntil = now + (cfg.InvestidaAviso or 1.2)
+					chargeDirX, chargeDirZ = dx / dist, dz / dist
+					-- Faixa vermelha no chão a mostrar por onde ela vai passar.
+					local worldDir = zone.CFrame:VectorToWorldSpace(Vector3.new(chargeDirX, 0, chargeDirZ))
+					local from = zonePoint(zone, x, z, nil, 0.15)
+					local strip = Instance.new("Part")
+					strip.Name = "AvisoInvestida"
+					strip.Anchored = true
+					strip.CanCollide = false
+					strip.CanQuery = false
+					strip.CanTouch = false
+					strip.Material = Enum.Material.Neon
+					strip.Color = Color3.fromRGB(255, 60, 40)
+					strip.Transparency = 0.6
+					strip.Size = Vector3.new(combatant.radius * 1.2 + 6, 0.2, chargeDistance)
+					strip.CFrame =
+						CFrame.lookAt(from + worldDir * chargeDistance / 2, from + worldDir * chargeDistance)
+					strip.Parent = workspace
+					chargeStrip = strip
+					setExclaim(true)
+					AudioService.playAt(position, "ChefeAviso")
+				end
+			end
+
+			-- Posição do chefe para a escolta o acompanhar.
+			if now - bossPosAt > 0.5 then
+				bossPosAt = now
+				zone:SetAttribute("ChefePos", Vector3.new(x, 0, z))
+			end
+		end
+
 		local sleeping = false -- já está no lugar, a dormir
 		local excited = false -- antenas agitadas (alarme ou a "conversar" com outra formiga)
 
@@ -916,6 +1541,12 @@ local function run(cfg: EnemyConfig, name: string)
 		-- No chão = pousado e já desceu até ao chão.
 		local onGround = not flying or (not airborne and height <= groundHeight + 0.05)
 
+		-- Sem alvo, desiste do ataque que estava a preparar.
+		if not humanoid and windupUntil > 0 then
+			windupUntil = 0
+			warning.Enabled = false
+		end
+
 		local goalX, goalZ, goalHeight, speed
 		if humanoid and root then
 			local targetLocal = toLocal(zone, root.Position)
@@ -928,11 +1559,28 @@ local function run(cfg: EnemyConfig, name: string)
 			local flat = Vector3.new(toTarget.X, 0, toTarget.Z)
 			local inReach = flat.Magnitude <= cfg.AttackRange
 				and (not flying or math.abs(toTarget.Y) <= cfg.AttackRange)
-			if inReach and now - lastAttack >= cfg.AttackCooldown then
+			-- Ataque em dois tempos: primeiro prepara-se (empina-se e fica com contorno vermelho
+			-- durante AvisoAtaque segundos) e só depois morde. Quem se afastar ou esquivar a
+			-- tempo não leva dano.
+			if
+				windupUntil == 0
+				and inReach
+				and now - lastAttack >= cfg.AttackCooldown
+				and not chargeState
+				and now >= introUntil
+				and now >= stunnedUntil
+			then
+				windupUntil = now + windupTime
+				warning.Enabled = true
+			end
+			if windupUntil > 0 and now >= windupUntil then
+				windupUntil = 0
+				warning.Enabled = false
 				lastAttack = now
 				biteUntil = now + ATTACK_TIME
-				humanoid:TakeDamage(cfg.Damage)
-				if cfg.Alarme then
+				local stillClose = flat.Magnitude <= cfg.AttackRange * 1.2
+					and (not flying or math.abs(toTarget.Y) <= cfg.AttackRange * 1.5)
+				if stillClose and hurt(humanoid, cfg.Damage) and cfg.Alarme then
 					-- Feromona de alarme: chama as companheiras que andam por perto.
 					zoneAlarms[zone] = { pos = root.Position, untilT = now + 8 }
 				end
@@ -988,6 +1636,14 @@ local function run(cfg: EnemyConfig, name: string)
 					wanderX = target.X + (math.random() * 2 - 1) * 0.6
 					wanderZ = target.Z + (math.random() * 2 - 1) * 0.6
 					nextWander = now + 60
+				elseif cfg.Escolta and typeof(zone:GetAttribute("ChefePos")) == "Vector3" then
+					-- Escolta: anda à volta do chefe para o defender.
+					local boss = zone:GetAttribute("ChefePos") :: Vector3
+					local a = math.random() * math.pi * 2
+					local r = 9 + math.random() * 9
+					wanderX = boss.X + math.cos(a) * r
+					wanderZ = boss.Z + math.sin(a) * r
+					nextWander = now + math.random(2, 4)
 				elseif typeof(guardMound) == "Vector3" then
 					-- Soldado: patrulha à volta dos formigueiros.
 					local a = math.random() * math.pi * 2
@@ -1048,11 +1704,25 @@ local function run(cfg: EnemyConfig, name: string)
 			members[model] = position
 		end
 
+		-- Durante a investida (aviso, corrida e pausa) fica virado para a direção escolhida e
+		-- não anda pelos meios normais.
+		if chargeState then
+			goalX, goalZ = x + chargeDirX * 30, z + chargeDirZ * 30
+			speed = 0
+		end
+		-- A rugir: parado, a virar-se depressa para o jogador.
+		local roaring = now < introUntil
+		if roaring or now < stunnedUntil then
+			speed = 0
+		end
 		local flatDelta = Vector2.new(goalX - x, goalZ - z)
 		local distance = flatDelta.Magnitude
 		-- Não encosta no jogador: para quando já está no alcance do ataque.
 		if humanoid and distance <= cfg.AttackRange * 0.6 then
 			speed = 0
+		end
+		if specialDisc then
+			speed = 0 -- o chefe fica parado enquanto prepara o golpe em área
 		end
 
 		-- Vira aos poucos na direção do objetivo.
@@ -1067,7 +1737,10 @@ local function run(cfg: EnemyConfig, name: string)
 		elseif distance > 0.05 then
 			local wanted = math.atan2(flatDelta.Y, flatDelta.X)
 			local diff = (wanted - yaw + math.pi) % (math.pi * 2) - math.pi
-			turnAmount = math.clamp(diff, -turnSpeed * dt, turnSpeed * dt)
+			-- A rugir (ou a avisar a investida) vira-se muito mais depressa, para olhar
+			-- diretamente para o jogador.
+			local turnNow = turnSpeed * (if roaring or chargeState == "aviso" then 5 else 1)
+			turnAmount = math.clamp(diff, -turnNow * dt, turnNow * dt)
 			yaw += turnAmount
 			-- Curva fechada: anda mais devagar enquanto vira.
 			speed *= math.clamp(1 - math.abs(diff) / math.pi, 0.2, 1)
@@ -1092,6 +1765,11 @@ local function run(cfg: EnemyConfig, name: string)
 			end
 		end
 		move(stepLen)
+		if chargeMove > 0 then
+			-- Corrida da investida: em linha reta, sem sair da arena.
+			x = math.clamp(x + chargeDirX * chargeMove, -limX, limX)
+			z = math.clamp(z + chargeDirZ * chargeMove, -limZ, limZ)
+		end
 
 		-- Salto: começa quando chega a hora (mais vezes a perseguir) e há espaço à frente.
 		local hopT = (now - hopStart) / hopTime
@@ -1157,7 +1835,20 @@ local function run(cfg: EnemyConfig, name: string)
 		local basePos = zonePoint(zone, x + wobbleX, z + wobbleZ, nil, height + offsetY)
 			+ forward * lunge * bite
 		pitch -= lungePitch * bite
+		if now < stunnedUntil then
+			-- Tonto: cabeceia para a frente e para trás.
+			pitch += 0.18 * math.sin(now * 9)
+		end
+		if roaring then
+			-- Rugido: empina-se e volta a baixar.
+			pitch += 0.45 * math.sin(math.clamp(1 - (introUntil - now) / roarTime, 0, 1) * math.pi)
+		end
+		if windupUntil > 0 then
+			-- A preparar o ataque: empina-se cada vez mais até morder.
+			pitch += 0.35 * math.clamp(1 - (windupUntil - now) / windupTime, 0, 1)
+		end
 		model:PivotTo(CFrame.lookAt(basePos, basePos + forward) * CFrame.Angles(pitch, 0, roll) * facing)
+		combatant.position = basePos
 
 		-- Som contínuo: nos voadores (zumbido) só no ar; nos andantes (passos) só a andar.
 		if loopSound then

@@ -17,6 +17,9 @@ local NEVE = true -- neve nos picos mais altos
 
 local RES = 4 -- resolução do Terrain (sempre 4)
 local CHUNK = 128 -- tamanho de cada bloco processado de uma vez (studs)
+-- Quanto para dentro da faixa se limpa o terreno antigo (em larguras de faixa). Quando o mapa
+-- cresce, as montanhas antigas ficam por cima das zonas novas: 1 limpa uma faixa inteira a mais.
+local LIMPAR = 1
 
 local Terrain = workspace.Terrain
 local CHS = game:GetService("ChangeHistoryService")
@@ -126,7 +129,7 @@ for wx = x0, x1 - 1, CHUNK do
 		local farZ = if crossesZ
 			then 0
 			else math.max(math.abs(wz - center.Z), math.abs(wz + CHUNK - center.Z))
-		local inValley = farX < innerX - bandX * 0.35 and farZ < innerZ - bandZ * 0.35
+		local inValley = farX < innerX - bandX * LIMPAR and farZ < innerZ - bandZ * LIMPAR
 		if not inValley then
 			local region = Region3.new(
 				Vector3.new(wx, yMin, wz),
@@ -139,7 +142,7 @@ for wx = x0, x1 - 1, CHUNK do
 				for k = 1, size.Z do
 					local cz = region.CFrame.Position.Z - region.Size.Z / 2 + (k - 0.5) * RES - center.Z
 					-- Só reescreve colunas na faixa (assim também apaga montanhas de uma corrida anterior).
-					if bandDepth(cx, cz) > -0.35 then
+					if bandDepth(cx, cz) > -LIMPAR then
 						local h = heightAt(cx, cz)
 						local top = groundY + h
 						local surface = if h > 0 then surfaceMaterial(cx, cz, h) else Enum.Material.Air

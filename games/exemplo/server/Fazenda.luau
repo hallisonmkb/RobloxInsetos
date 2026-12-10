@@ -715,6 +715,38 @@ local function startAsync()
 		plot.folder.Name = `Lote{i}`
 		setSign(plot, `Lote {i} livre`)
 	end
+	-- Candeeiros ao longo do caminho do meio: acendem de noite (módulo Clima, "LuzNoturna").
+	for i = 0, 3 do
+		local longOffset = start + plotsLength * (i + 0.5) / 4
+		local local3 = (if alongX then Vector3.xAxis else Vector3.zAxis) * longOffset
+			+ Vector3.new(0, z.Size.Y / 2, 0)
+		local at = z.CFrame * CFrame.new(local3)
+		block(
+			folder,
+			"PosteLuz",
+			Vector3.new(0.5, 10, 0.5),
+			at * CFrame.new(0, 5, 0),
+			Color3.fromRGB(60, 60, 65),
+			Enum.Material.Metal
+		)
+		local bulb = block(
+			folder,
+			"Lampada",
+			Vector3.new(1.6, 1.6, 1.6),
+			at * CFrame.new(0, 10.5, 0),
+			Color3.fromRGB(255, 230, 160),
+			Enum.Material.Neon,
+			false
+		)
+		bulb.Shape = Enum.PartType.Ball
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 220, 160)
+		light.Range = 45
+		light.Brightness = 2
+		light.Parent = bulb
+		bulb:AddTag("LuzNoturna")
+		light:AddTag("LuzNoturna")
+	end
 	print(`[Fazenda] {count} lotes e celeiro prontos em "{z.Name}"`)
 
 	DataService.Loaded:Connect(function(player: Player)
