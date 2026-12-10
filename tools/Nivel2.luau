@@ -11,8 +11,8 @@
 
 local DISTANCIA = 2600 -- studs para o lado (eixo Z) a partir do nível 1
 local MARGEM = 120 -- relva à volta das zonas
--- Zonas do nível 1 que não se copiam (a fazenda é só uma e o chefe é só do nível 1).
-local SALTAR = { ZonaFazenda = true, ZonaRainha = true }
+-- Zonas do nível 1 que não se copiam (a fazenda é só uma). A ZonaRainha copia-se: é a arena da vespa-rainha.
+local SALTAR = { ZonaFazenda = true }
 
 local CHS = game:GetService("ChangeHistoryService")
 local source = workspace:FindFirstChild("Zonas")

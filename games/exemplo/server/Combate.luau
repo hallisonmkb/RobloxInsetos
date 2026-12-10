@@ -23,6 +23,7 @@ local Combate = {}
 local lastAttack: { [Player]: number } = {} -- instante a partir do qual pode voltar a atacar
 local lastStrong: { [Player]: number } = {} -- instante em que o ataque forte fica recarregado
 local nextDodge: { [Player]: number } = {} -- instante em que pode esquivar outra vez
+local lastGuardDown: { [Player]: number } = {} -- instante em que baixou a guarda
 local wantsRun: { [Player]: boolean } = {}
 local energy: { [Player]: number } = {}
 local running: { [Player]: boolean } = {}
@@ -52,6 +53,9 @@ function Combate.start()
 			end
 			local strong = kind == "forte" and combat.Forte ~= nil
 			local now = os.clock()
+			if player:GetAttribute("Defendendo") == true then
+				return -- com a guarda levantada não se ataca
+			end
 			if now < (lastAttack[player] or 0) then
 				return -- ainda a recuperar do último ataque
 			end
@@ -77,6 +81,26 @@ function Combate.start()
 			local hit = ZoneEnemy.attack(player, damage, range, strong)
 			if not hit then
 				AudioService.play(player, "GolpeFalha")
+			end
+		end)
+	end
+
+	-- Defesa (manter C, o botão ou L1): reduz o dano; se a guarda for levantada mesmo antes
+	-- do golpe, é defesa perfeita (ver hurt() no ZoneEnemy). Para não dar para "martelar" o
+	-- botão, a janela perfeita só conta se a guarda esteve em baixo algum tempo.
+	local defense: any = (Config :: any).Defesa
+	if defense then
+		Remotes.onServer("Defender", 10, function(player: Player, on: any)
+			local now = os.clock()
+			if on == true and humanoidOf(player) and player:GetAttribute("Segurando") ~= true then
+				if player:GetAttribute("Defendendo") ~= true then
+					local rested = now - (lastGuardDown[player] or 0) >= defense.Descanso
+					player:SetAttribute("DefesaDesde", if rested then now else now - 60)
+					player:SetAttribute("Defendendo", true)
+				end
+			elseif player:GetAttribute("Defendendo") == true then
+				player:SetAttribute("Defendendo", false)
+				lastGuardDown[player] = now
 			end
 		end)
 	end
@@ -153,6 +177,7 @@ function Combate.start()
 		lastAttack[player] = nil
 		lastStrong[player] = nil
 		nextDodge[player] = nil
+		lastGuardDown[player] = nil
 		wantsRun[player] = nil
 		energy[player] = nil
 		running[player] = nil

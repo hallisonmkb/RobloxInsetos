@@ -87,6 +87,8 @@ type EnemyConfig = {
 	EspecialAlcance: number?, -- só usa o golpe se o alvo estiver a menos disto
 	AvisoAtaque: number?, -- segundos a preparar cada mordida (contorno vermelho); 0,35 por omissão
 	RugidoTempo: number?, -- chefe: segundos do rugido de entrada
+	Atordoa: number?, -- segundos sem atacar depois de levar uma pancada normal (0,6 por omissão)
+	MaxAtacantes: number?, -- quantos insetos podem atacar o mesmo jogador ao mesmo tempo (Config.Perseguicao por omissão)
 	Tonto: number?, -- segundos tonto depois de um ataque forte (2 por omissão; chefe 1)
 	Tinta: Color3?, -- mistura esta cor em todas as peças (variantes do nível 2)
 	Tochas: number?, -- chefe: tochas à volta da arena (acendem à noite)
@@ -523,7 +525,7 @@ local MAX_HUNTERS: number = ((Config :: any).Perseguicao and (Config :: any).Per
 local hunters: { [Humanoid]: { [any]: { dist: number, at: number } } } = {}
 
 -- Regista a distância deste inseto ao alvo e diz se está entre os mais perto.
-local function mayHunt(target: Humanoid, me: any, dist: number): boolean
+local function mayHunt(target: Humanoid, me: any, dist: number, limit: number?): boolean
 	local list = hunters[target]
 	if not list then
 		list = {}
@@ -539,7 +541,7 @@ local function mayHunt(target: Humanoid, me: any, dist: number): boolean
 			closer += 1
 		end
 	end
-	return closer < MAX_HUNTERS
+	return closer < (limit or MAX_HUNTERS)
 end
 
 -- Formigas (e outros com Alarme/Antenar): posições de cada inseto por zona, para se
@@ -549,11 +551,30 @@ local zoneAlarms: { [BasePart]: { pos: Vector3, untilT: number } } = {}
 
 -- Dano a um jogador, respeitando a esquiva: enquanto o atributo "InvulAte" (posto pelo
 -- módulo Combate ao esquivar) for maior que o relógio do servidor, o golpe falha.
-local function hurt(victim: Humanoid, damage: number): boolean
+-- Defesa (atributos postos pelo módulo Combate): "Defendendo" = está a defender;
+-- "DefesaDesde" = instante em que levantou a guarda. Se o golpe chegar logo a seguir a
+-- levantar a guarda (Config.Defesa.JanelaPerfeita), é uma defesa perfeita: sem dano, e
+-- onParry deixa o atacante tonto. Fora dessa janela, a defesa só reduz o dano.
+local function hurt(victim: Humanoid, damage: number, onParry: (() -> ())?): boolean
 	local player = Players:GetPlayerFromCharacter(victim.Parent)
 	local invulnerableUntil = player and player:GetAttribute("InvulAte")
 	if type(invulnerableUntil) == "number" and invulnerableUntil > os.clock() then
 		return false
+	end
+	local defense: any = (Config :: any).Defesa
+	if player and defense and player:GetAttribute("Defendendo") == true then
+		local since = player:GetAttribute("DefesaDesde")
+		if type(since) == "number" and os.clock() - since <= defense.JanelaPerfeita then
+			player:SetAttribute("Aviso", "Defesa perfeita!")
+			player:SetAttribute("AvisoId", ((player:GetAttribute("AvisoId") :: number?) or 0) + 1)
+			AudioService.play(player, "DefesaPerfeita")
+			if onParry then
+				onParry()
+			end
+			return false
+		end
+		damage *= 1 - defense.Reducao
+		AudioService.play(player, "Defesa")
 	end
 	victim:TakeDamage(damage)
 	return true
@@ -1223,22 +1244,31 @@ local function run(cfg: EnemyConfig, name: string)
 		end
 	end
 
+	local function stunFor(seconds: number)
+		stunnedUntil = os.clock() + seconds
+		windupUntil = 0
+		warning.Enabled = false
+		setStars(true)
+		task.delay(seconds, function()
+			if os.clock() >= stunnedUntil - 0.05 then
+				setStars(false)
+			end
+		end)
+	end
+
 	combatant.hit = function(attacker: Player, damage: number, from: Vector3, strong: boolean?): boolean
 		if dead then
 			return false
 		end
 		if strong then
 			-- Ataque forte: interrompe o que estava a fazer e deixa-o tonto.
-			local stun: number = cfg.Tonto or (if isBoss then 1 else 2)
-			stunnedUntil = os.clock() + stun
+			stunFor(cfg.Tonto or (if isBoss then 1 else 2))
+		elseif not isBoss then
+			-- Qualquer pancada interrompe a mordida que estava a preparar e deixa-o um
+			-- instante sem atacar (o chefe só se interrompe com o ataque forte).
 			windupUntil = 0
 			warning.Enabled = false
-			setStars(true)
-			task.delay(stun, function()
-				if os.clock() >= stunnedUntil - 0.05 then
-					setStars(false)
-				end
-			end)
+			stunnedUntil = math.max(stunnedUntil, os.clock() + (cfg.Atordoa or 0.6))
 		end
 		hp -= damage
 		updateBar()
@@ -1301,6 +1331,19 @@ local function run(cfg: EnemyConfig, name: string)
 		if alarm == nil then
 			-- Zona sem ovos: comportamento antigo (ataca quem entrar na zona).
 			humanoid, root = findTarget(zone, position, ceiling)
+			-- Também aqui só os mais perto atacam (o chefe ataca sempre).
+			if
+				humanoid
+				and root
+				and not isBoss
+				and not mayHunt(humanoid, model, (root.Position - position).Magnitude, cfg.MaxAtacantes)
+			then
+				humanoid, root = nil, nil
+			end
+			if lastTarget and lastTarget ~= humanoid then
+				stopHunting(lastTarget, model)
+			end
+			lastTarget = humanoid
 		else
 			-- Alguém com ovos na zona (ou já a ser perseguido): persegue quem leva ovos.
 			if alarm == true or hunting then
@@ -1309,7 +1352,7 @@ local function run(cfg: EnemyConfig, name: string)
 				if
 					humanoid
 					and root
-					and not mayHunt(humanoid, model, (root.Position - position).Magnitude)
+					and not mayHunt(humanoid, model, (root.Position - position).Magnitude, cfg.MaxAtacantes)
 				then
 					humanoid, root = nil, nil
 				end
@@ -1339,7 +1382,7 @@ local function run(cfg: EnemyConfig, name: string)
 							end
 						end
 						local dist = (r.Position - position).Magnitude
-						if dist <= range and mayHunt(h, model, dist) then
+						if dist <= range and mayHunt(h, model, dist, cfg.MaxAtacantes) then
 							humanoid, root = h, r
 							lastTarget = h
 						end
@@ -1580,7 +1623,11 @@ local function run(cfg: EnemyConfig, name: string)
 				biteUntil = now + ATTACK_TIME
 				local stillClose = flat.Magnitude <= cfg.AttackRange * 1.2
 					and (not flying or math.abs(toTarget.Y) <= cfg.AttackRange * 1.5)
-				if stillClose and hurt(humanoid, cfg.Damage) and cfg.Alarme then
+				local function parried()
+					-- Defesa perfeita do jogador: o inseto fica tonto.
+					stunFor(if isBoss then 1.2 else 2)
+				end
+				if stillClose and hurt(humanoid, cfg.Damage, parried) and cfg.Alarme then
 					-- Feromona de alarme: chama as companheiras que andam por perto.
 					zoneAlarms[zone] = { pos = root.Position, untilT = now + 8 }
 				end

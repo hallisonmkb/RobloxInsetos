@@ -39,7 +39,8 @@ Config.Currency = {
 Config.Enemies = {
 	{
 		Model = "Formiga",
-		Vida = 40,
+		Vida = 25, -- 3 ataques rápidos no nível 1
+		MaxAtacantes = 2,
 		Moedas = 6,
 		XP = 6, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaFormiga",
@@ -76,7 +77,8 @@ Config.Enemies = {
 		-- Formigas-soldado: a mesma espécie, maiores, mordem mais forte e ficam de guarda aos
 		-- formigueiros (não carregam nada).
 		Model = "FormigaSoldado",
-		Vida = 80,
+		Vida = 50,
+		MaxAtacantes = 2,
 		Moedas = 12,
 		XP = 12, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaFormiga",
@@ -108,7 +110,8 @@ Config.Enemies = {
 	},
 	{
 		Model = "Pulgao",
-		Vida = 20,
+		Vida = 10, -- o primeiro inseto do jogo: cai com um ataque rápido
+		MaxAtacantes = 1, -- só um pulgão de cada vez ataca o mesmo jogador
 		Moedas = 3,
 		XP = 3, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaPulgao",
@@ -322,7 +325,8 @@ Config.Enemies = {
 	},
 	{
 		Model = "Mosquito",
-		Vida = 35,
+		Vida = 25,
+		MaxAtacantes = 2,
 		Moedas = 10,
 		XP = 10, -- combate: vida e recompensa de quem o derrotar
 		Zone = "ZonaMosquito",
@@ -385,7 +389,9 @@ Config.Sons = {
 	Lava = "", -- queimar-se na lava ("sizzle", "burn")
 	ChefeRugido = "", -- a rainha vê o jogador e ruge ("monster roar", "creature roar")
 	ChefeInvestida = "", -- a rainha arranca na investida ("charge", "whoosh")
-	Esquiva = "", -- o jogador esquiva ("dodge", "swoosh")
+	Esquiva = "",
+	Defesa = "", -- golpe aparado com a guarda ("block", "thud")
+	DefesaPerfeita = "rbxasset://sounds/unsheath.wav", -- defesa no momento certo (som do próprio Roblox) -- o jogador esquiva ("dodge", "swoosh")
 	ChefeAviso = "", -- a rainha prepara o golpe em área ou a investida ("warning", "charge up")
 	ChefeEspecial = "", -- o golpe em área ("ground slam", "explosion")
 	ChefeMorre = "", -- rainha derrotada ("boss defeat", "victory")
@@ -419,111 +425,175 @@ Config.Combate = {
 	},
 }
 
--- NÍVEL 2: insetos novos, feitos a partir dos do nível 1 (mesmo corpo e movimentos) com outra
--- cor (Tinta), outro tamanho e mais força. Nas zonas do nível 2 não há ovos: atacam quem entra.
--- De = Model do inseto de base; o resto substitui os valores dele.
+-- NÍVEL 2 (zonas criadas pelo tools/Nivel2.luau; sem ovos: os insetos atacam quem entra).
+-- Cada entrada parte de um inseto do nível 1 (De = Model dele, para herdar os movimentos) e
+-- substitui os campos indicados. Ordem das zonas: joaninha, vespa, mosquito vermelho,
+-- besouro roxo, gafanhoto dourado, abelha vermelha e, no fim, a chefe: a VESPA-RAINHA.
+-- - Joaninha: modelo próprio em código (Models/Joaninha.luau).
+-- - Vespa e Vespa-rainha: modelo "Wasp" da Creator Store (asset 109668829335642, autor
+--   cube3D), guardado no ServerStorage como "Vespa" e "VespaRainha" (uma malha só, sem scripts).
 do
-	local NIVEL2 = {
-		{
-			De = "Pulgao",
-			Model = "PulgaoNegro",
-			Zone = "ZonaPulgaoN2",
-			Tinta = Color3.fromRGB(150, 150, 160),
-			Count = 10,
-			Vida = 70,
-			Dano = 1.6,
-			Vel = 1.15,
-			Moedas = 12,
-			XP = 12,
-		},
-		{
-			De = "Formiga",
-			Model = "FormigaAzul",
-			Zone = "ZonaFormigaN2",
-			Tinta = Color3.fromRGB(255, 110, 20),
-			Count = 7,
-			Vida = 130,
-			Dano = 1.7,
-			Vel = 1.15,
-			Moedas = 22,
-			XP = 22,
-		},
-		{
-			De = "Mosquito",
-			Model = "MosquitoVermelho",
-			Zone = "ZonaMosquitoN2",
-			Tinta = Color3.fromRGB(230, 50, 30),
-			Count = 5,
-			Vida = 110,
-			Dano = 1.7,
-			Vel = 1.1,
-			Moedas = 26,
-			XP = 26,
-		},
+	local RED = Color3.fromRGB(230, 50, 30)
+	local NIVEL2: { { De: string, Campos: { [string]: any } } } = {
 		{
 			De = "Besouro",
-			Model = "BesouroRoxo",
-			Zone = "ZonaBesouroN2",
-			Tinta = Color3.fromRGB(70, 40, 110),
-			Count = 5,
-			Vida = 280,
-			Dano = 1.8,
-			Vel = 1.1,
-			Moedas = 40,
-			XP = 40,
-			Escala = 1.3,
-		},
-		{
-			De = "Gafanhoto",
-			Model = "GafanhotoDourado",
-			Zone = "ZonaGafanhotoN2",
-			Tinta = Color3.fromRGB(200, 70, 20),
-			Count = 4,
-			Vida = 340,
-			Dano = 1.8,
-			Vel = 1.1,
-			Moedas = 55,
-			XP = 55,
+			Campos = {
+				Model = "Joaninha",
+				Build = "Joaninha",
+				Zone = "ZonaPulgaoN2",
+				Count = 8,
+				Scale = 1.1,
+				Vida = 60,
+				Damage = 8,
+				Moedas = 12,
+				XP = 12,
+				MaxAtacantes = 2,
+			},
 		},
 		{
 			De = "Abelha",
-			Model = "VespaVermelha",
-			Zone = "ZonaAbelhaN2",
-			Tinta = Color3.fromRGB(255, 60, 30),
-			Count = 6,
-			Vida = 200,
-			Dano = 1.8,
-			Vel = 1.1,
-			Moedas = 45,
-			XP = 45,
+			Campos = {
+				Model = "Vespa",
+				Template = "Vespa",
+				Zone = "ZonaFormigaN2",
+				Count = 6,
+				Scale = 4.5, -- a malha tem 1,4 studs de comprimento: fica com ~6
+				Vida = 110,
+				Damage = 12,
+				Moedas = 24,
+				XP = 24,
+				MaxAtacantes = 2,
+			},
+		},
+		{
+			De = "Mosquito",
+			Campos = {
+				Model = "MosquitoVermelho",
+				Zone = "ZonaMosquitoN2",
+				Tinta = RED,
+				Count = 5,
+				Vida = 110,
+				Moedas = 26,
+				XP = 26,
+			},
+		},
+		{
+			De = "Besouro",
+			Campos = {
+				Model = "BesouroRoxo",
+				Zone = "ZonaBesouroN2",
+				Tinta = Color3.fromRGB(70, 40, 110),
+				Count = 5,
+				Scale = 1.3,
+				Vida = 280,
+				Moedas = 40,
+				XP = 40,
+			},
+		},
+		{
+			De = "Gafanhoto",
+			Campos = {
+				Model = "GafanhotoDourado",
+				Zone = "ZonaGafanhotoN2",
+				Tinta = Color3.fromRGB(235, 190, 40),
+				Count = 4,
+				Vida = 340,
+				Moedas = 55,
+				XP = 55,
+			},
+		},
+		{
+			De = "Abelha",
+			Campos = {
+				Model = "AbelhaVermelha",
+				Zone = "ZonaAbelhaN2",
+				Tinta = RED,
+				Count = 6,
+				Vida = 200,
+				Moedas = 45,
+				XP = 45,
+			},
+		},
+		{
+			-- CHEFE do nível 2: voa, pousa, morde, investe e tem o golpe em área.
+			De = "Abelha",
+			Campos = {
+				Model = "VespaRainha",
+				Template = "VespaRainha",
+				Zone = "ZonaRainhaN2",
+				Chefe = true,
+				NomeChefe = "Vespa-rainha",
+				Count = 1,
+				Scale = 15, -- ~21 studs de comprimento
+				Vida = 900,
+				Renasce = 240,
+				Moedas = 1500,
+				XP = 1200,
+				Damage = 16,
+				AttackRange = 13,
+				AttackCooldown = 2.2,
+				AvisoAtaque = 0.8,
+				RugidoTempo = 2.4,
+				ChaseSpeed = 15,
+				EdgeMargin = 12,
+				EspecialIntervalo = 12,
+				EspecialAviso = 1.8,
+				EspecialRaio = 20,
+				EspecialDano = 20,
+				EspecialAlcance = 35,
+				InvestidaDano = 22,
+				InvestidaIntervalo = 10,
+				InvestidaAviso = 1.3,
+				InvestidaDistancia = 70,
+				InvestidaVelocidade = 60,
+				InvestidaPausa = 2.5,
+				InvestidaMin = 16,
+				InvestidaMax = 100,
+			},
+		},
+		{
+			-- Escolta da vespa-rainha.
+			De = "Abelha",
+			Campos = {
+				Model = "VespaGuarda",
+				Template = "Vespa",
+				Zone = "ZonaRainhaN2",
+				Escolta = true,
+				Count = 3,
+				Scale = 5,
+				Vida = 120,
+				Renasce = 40,
+				Damage = 6,
+				AttackCooldown = 3,
+				AvisoAtaque = 0.5,
+				Moedas = 20,
+				XP = 20,
+			},
 		},
 	}
 	for _, novo in NIVEL2 do
 		for _, base in Config.Enemies do
 			if (base :: any).Model == novo.De then
 				local entry: any = table.clone(base :: any)
-				entry.Model = novo.Model
-				entry.Zone = novo.Zone
-				entry.Tinta = novo.Tinta
-				entry.Count = novo.Count
-				entry.Vida = novo.Vida
-				entry.Moedas = novo.Moedas
-				entry.XP = novo.XP
-				entry.Damage = math.floor((entry.Damage or 5) * novo.Dano + 0.5)
-				entry.ChaseSpeed = (entry.ChaseSpeed or 10) * novo.Vel
-				if novo.Escala then
-					entry.Scale = (entry.Scale or 1) * novo.Escala
-				end
-				-- Sem ovos nem ninho neste nível.
+				-- Mais fortes e um pouco mais rápidos que os do nível 1; sem ovos nem ninho.
+				entry.Damage = math.floor((entry.Damage or 5) * 1.7 + 0.5)
+				entry.ChaseSpeed = (entry.ChaseSpeed or 10) * 1.1
 				entry.CarregaOvos = nil
 				entry.Rancor = nil
+				for field, value in novo.Campos do
+					entry[field] = value
+				end
+				if novo.Campos.Build then
+					entry.Template = nil
+				elseif novo.Campos.Template then
+					entry.Build = nil
+				end
 				table.insert(Config.Enemies :: any, entry)
 				break
 			end
 		end
 	end
 end
-
 -- Portais (módulo Portais.luau). Ao derrotar a rainha abre-se um portal na arena que leva ao
 -- início (ZonaPrincipal); no início há um portal fixo para o NÍVEL 2, que só deixa passar
 -- quem já derrotou a rainha. O nível 2 é um lugar igual ao nível 1 (as mesmas zonas, criadas
@@ -539,6 +609,15 @@ Config.Portais = {
 	LavaDano = 15, -- dano de cada "queimadela"
 	LavaIntervalo = 0.5, -- segundos entre queimadelas
 }
+-- Defesa (manter C, o botão do ecrã ou L1 no comando). Levantar a guarda mesmo antes de o
+-- inseto morder (ele empina-se e fica vermelho) é uma DEFESA PERFEITA: sem dano e o inseto
+-- fica tonto. Fora desse instante, defender só reduz o dano. Não se ataca a defender.
+Config.Defesa = {
+	JanelaPerfeita = 0.45, -- segundos depois de levantar a guarda em que a defesa é perfeita
+	Reducao = 0.6, -- a defender, o dano baixa 60 %
+	Descanso = 0.7, -- a guarda tem de estar em baixo este tempo para a janela perfeita contar
+}
+
 -- Esquiva (Q, botão do ecrã ou B no comando): um salto rápido para o lado para onde se anda
 -- (ou para trás, se estiver parado), com um instante em que nenhum ataque acerta.
 Config.Esquiva = {
@@ -573,7 +652,9 @@ Config.Clima = {
 
 -- Perseguição: quando alguém leva ovos, só os insetos mais perto dele o atacam.
 Config.Perseguicao = {
-	MaxPorJogador = 3, -- máximo de insetos a perseguir o mesmo jogador ao mesmo tempo
+	-- Máximo de insetos a atacar o mesmo jogador ao mesmo tempo (os mais perto; os outros
+	-- esperam). Cada inseto pode ter o seu limite em MaxAtacantes (pulgão 1, formiga e mosquito 2).
+	MaxPorJogador = 3,
 }
 
 -- Ovos e ninhos. A chave é o tipo de inseto; "Zone" é a zona onde está o ninho (os insetos

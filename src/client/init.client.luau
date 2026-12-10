@@ -654,6 +654,29 @@ if (Config :: any).Combate then
 			},
 			{ 1, {} },
 		},
+		-- Defesa: os dois antebraços levantados à frente da cara, corpo um pouco encolhido.
+		defesa = {
+			{
+				0,
+				{
+					RS = { 80, 28, 0 },
+					RE = { 115, 0, 0 },
+					LS = { 80, -28, 0 },
+					LE = { 115, 0, 0 },
+					W = { -8, 0, 0 },
+				},
+			},
+			{
+				1,
+				{
+					RS = { 80, 28, 0 },
+					RE = { 115, 0, 0 },
+					LS = { 80, -28, 0 },
+					LE = { 115, 0, 0 },
+					W = { -8, 0, 0 },
+				},
+			},
+		},
 		-- Levar pancada: o tronco vai para trás e os braços abrem um pouco.
 		dano = {
 			{ 0, {} },
@@ -671,6 +694,7 @@ if (Config :: any).Combate then
 	}
 	local MIRROR: { [string]: string } = { RS = "LS", LS = "RS", RE = "LE", LE = "RE", W = "W", R = "R" }
 	local ZERO = { 0, 0, 0 }
+	local defending = false -- guarda levantada (C, botão ou L1)
 	local moveName: string? = nil
 	local moveStart = 0
 	local moveTime = 0.3
@@ -713,8 +737,8 @@ if (Config :: any).Combate then
 		if now < nextAttack or (strong and (not strongConfig or now < strongReady)) then
 			return
 		end
-		if player:GetAttribute("Segurando") then
-			return -- com ovos nas mãos não se ataca
+		if player:GetAttribute("Segurando") or defending then
+			return -- com ovos nas mãos ou a defender não se ataca
 		end
 		if strong then
 			playMove("forte", 0.62)
@@ -784,6 +808,50 @@ if (Config :: any).Combate then
 			end
 		end
 	end)
+
+	-- Defender (só existe se o jogo tiver Config.Defesa): manter C, o botão ou L1. O servidor
+	-- decide o dano; levantar a guarda mesmo antes do golpe é defesa perfeita.
+	if (Config :: any).Defesa then
+		local GUARD_COLOR = Color3.fromRGB(200, 150, 40)
+		local guardButton = makeButton("Defender (C)", -396, GUARD_COLOR)
+		local function setGuard(on: boolean)
+			if on and player:GetAttribute("Segurando") then
+				return
+			end
+			if on == defending then
+				return
+			end
+			defending = on
+			guardButton.BackgroundColor3 = if on then Color3.fromRGB(255, 215, 90) else GUARD_COLOR
+			task.spawn(function()
+				Remotes.get("Defender"):FireServer(on)
+			end)
+		end
+		guardButton.MouseButton1Down:Connect(function()
+			setGuard(true)
+		end)
+		guardButton.MouseButton1Up:Connect(function()
+			setGuard(false)
+		end)
+		guardButton.MouseLeave:Connect(function()
+			setGuard(false)
+		end)
+		UIS.InputBegan:Connect(function(input, processed)
+			if
+				not processed and (input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.ButtonL1)
+			then
+				setGuard(true)
+			end
+		end)
+		UIS.InputEnded:Connect(function(input)
+			if input.KeyCode == Enum.KeyCode.C or input.KeyCode == Enum.KeyCode.ButtonL1 then
+				setGuard(false)
+			end
+		end)
+		player.CharacterAdded:Connect(function()
+			setGuard(false)
+		end)
+	end
 
 	-- Esquivar (só existe se o jogo tiver Config.Esquiva): Q, botão do ecrã ou B no comando.
 	-- O impulso é dado aqui (o cliente é quem move o personagem); o servidor confere a
@@ -925,12 +993,18 @@ if (Config :: any).Combate then
 			end
 		end
 		local move = moveName and MOVES[moveName]
-		if not move then
-			return
+		local t = 0.5
+		if move then
+			t = (now - moveStart) / moveTime
+			if t >= 1 then
+				moveName = nil
+				move = nil
+			end
 		end
-		local t = (now - moveStart) / moveTime
-		if t >= 1 then
-			moveName = nil
+		if not move and defending then
+			move, t = MOVES.defesa, 0.5 -- guarda levantada: pose fixa
+		end
+		if not move then
 			return
 		end
 		local character = player.Character
